@@ -10,9 +10,8 @@ const iOS = () => /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform
 
 export const support = () => ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? (Notification.permission === 'denied' ? 'denied' : 'ok') : iOS() ? 'install' : 'none');
 export const current = async () => (support() === 'ok' ? (await ready()).pushManager.getSubscription() : null);
-export const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export async function turnOn(prefs) {
+export async function turnOn() {
   if ((await Notification.requestPermission()) !== 'granted') throw new Error("Tu n'as pas autorisé les notifications.");
   const reg = await ready();
   if (!(await reg.pushManager.getSubscription())) {
@@ -22,9 +21,9 @@ export async function turnOn(prefs) {
     const raw = atob(publicKey.replace(/-/g, '+').replace(/_/g, '/'));
     await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
   }
-  await post('save', { prefs });
+  await post('save');
 }
-export const savePrefs = (prefs) => post('save', { prefs });
+export const keepAlive = () => post('save');
 export async function turnOff() {
   const s = await current();
   if (!s) return;

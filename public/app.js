@@ -283,7 +283,7 @@ const views = {
   },
 
   plus() {
-    const rows = [['coups', 'Les plus gros montants', 'Le classement mondial des dix derniers jours'], ['fcfa', 'Convertir en FCFA', 'Et les devises du jour'], ['gardes', 'Gardés', kept.length ? `${kept.length} article${kept.length > 1 ? 's' : ''} sur cet appareil` : 'Tes articles mis de côté'], ['alertes', 'Alertes et rappels', 'Briefing du matin, mots suivis'], ['medias', 'Médias lus', `${data.sources.length} sources et leur état`], ['compte', 'Mon compte', 'Mot de passe et déconnexion']];
+    const rows = [['coups', 'Les plus gros montants', 'Le classement mondial des dix derniers jours'], ['fcfa', 'Convertir en FCFA', 'Et les devises du jour'], ['gardes', 'Gardés', kept.length ? `${kept.length} article${kept.length > 1 ? 's' : ''} sur cet appareil` : 'Tes articles mis de côté'], ['alertes', 'Alertes et rappels', 'Une notification à chaque nouvelle'], ['medias', 'Médias lus', `${data.sources.length} sources et leur état`], ['compte', 'Mon compte', 'Mot de passe et déconnexion']];
     return h('div', { class: 'wrap section' }, h('h1', {}, 'Plus'), h('ul', { class: 'menu' }, rows.map(([id, t, d]) => h('li', {}, h('a', { href: `#${id}` }, h('b', {}, t), h('span', {}, d))))));
   },
 
@@ -309,12 +309,11 @@ const views = {
       box.replaceChildren(...alertsForm(state, on, paint));
     };
     paint();
-    return h('div', { class: 'wrap section' }, h('h1', {}, 'Alertes et rappels'), h('p', { class: 'lede' }, 'Choisis ce qui mérite de te déranger. Pas d’alerte entre 21 h et 7 h, et cinq par jour au maximum. Le briefing et les rappels arrivent à l’heure que tu as fixée.'), box);
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Alertes et rappels'), h('p', { class: 'lede' }, 'Une notification à chaque nouvelle, de jour comme de nuit. L’app cherche les nouvelles toutes les heures. Tu peux tout éteindre ici quand tu veux.'), box);
   },
 };
 
 // ---------- Réglages des notifications ----------
-let prefs = { daily: true, time: '07:00', deals: true, struct: true, notes: false, themes: [], words: [], ...load('alertes', {}) };
 
 function alertsForm(state, on, repaint) {
   if (state === 'install') return [empty("Ajoute d'abord l'app à l'écran d'accueil", 'Sur iPhone et iPad, les notifications marchent seulement avec l’app installée : bouton Partager de Safari, puis « Sur l’écran d’accueil ». Ouvre ensuite l’app depuis son icône.')];
@@ -325,44 +324,20 @@ function alertsForm(state, on, repaint) {
     btn.disabled = true; out.textContent = '';
     try { await job(); if (done) out.textContent = done; return true; } catch (e) { out.textContent = `Ça n'a pas marché. ${e.message}`; return false; } finally { btn.disabled = false; }
   };
-  const check = (label, note, checked) => { const i = h('input', { type: 'checkbox', checked }); return [i, h('label', { class: 'check' }, i, h('span', {}, h('b', {}, label), note && h('small', {}, note)))]; };
-  const [daily, dailyRow] = check('Le briefing du jour', 'Les nouvelles à retenir, une fois par jour.', prefs.daily);
-  const time = h('select', { id: 'heure' }, Array.from({ length: 48 }, (_, i) => { const v = `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`; return h('option', { value: v }, v.replace(':', ' h ')); }));
-  time.value = prefs.time;
-  const [deals, dealsRow] = check('Les très gros coups', 'Au-dessus de 100 milliards de FCFA, partout dans le monde.', prefs.deals);
-  const [struct, structRow] = check('Les montages structurés', 'Titrisation, prêt syndiqué, sukuk, financement de projet, garantie.', prefs.struct);
-  const [notes, notesRow] = check('Les notations', 'Bloomfield, Moody’s, Fitch, S&P et les autres.', prefs.notes);
-  const themes = Object.entries(THEMES).map(([id, n]) => [id, ...check(n, null, prefs.themes.includes(id))]);
-  const words = h('input', { id: 'mots', value: prefs.words.join(', '), placeholder: 'Ex. CIMA, Sonatel, hévéa', autocomplete: 'off' });
-  const collect = () => {
-    prefs = { daily: daily.checked, time: time.value, tz: push.tz(), deals: deals.checked, struct: struct.checked, notes: notes.checked, themes: themes.filter(([, i]) => i.checked).map(([id]) => id), words: words.value.split(',').map((w) => w.trim()).filter(Boolean).slice(0, 10) };
-    save('alertes', prefs);
-    return prefs;
-  };
-  const form = h('form', { class: 'alerts', onsubmit: async (e) => {
-    e.preventDefault();
-    const ok = await run(submit, () => (on ? push.savePrefs(collect()) : push.turnOn(collect())), on ? 'Réglages enregistrés.' : '');
-    if (ok && !on) repaint();
-  } },
-    h('fieldset', {}, h('legend', {}, 'Chaque jour'), dailyRow, h('label', { class: 'field' }, 'Heure', time)),
-    h('fieldset', {}, h('legend', {}, 'Dès que ça sort'), dealsRow, structRow, notesRow, h('div', { class: 'checks' }, themes.map(([, , row]) => row)),
-      h('label', { class: 'field' }, 'Mots suivis, séparés par des virgules (10 au plus)', words)));
-  const submit = h('button', { class: 'btn', type: 'submit' }, on ? 'Enregistrer' : 'Allumer les notifications');
-  const actions = h('div', { class: 'row' }, submit);
-  if (on) {
-    const test = h('button', { class: 'ghost', type: 'button', onclick: () => run(test, push.test, 'Essai envoyé. Il arrive dans quelques secondes.') }, 'Envoyer un essai');
-    const off = h('button', { class: 'ghost', type: 'button', onclick: async () => { if (await run(off, push.turnOff)) repaint(); } }, 'Tout éteindre');
-    actions.append(test, off);
+  if (!on) {
+    const start = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await run(start, push.turnOn)) repaint(); } }, 'Allumer les notifications');
+    return [h('div', { class: 'alerts' }, h('div', { class: 'row' }, start), out)];
   }
-  form.append(actions, out);
-  return [form];
+  const test = h('button', { class: 'ghost', type: 'button', onclick: () => run(test, push.test, 'Essai envoyé. Il arrive dans quelques secondes.') }, 'Envoyer un essai');
+  const off = h('button', { class: 'ghost', type: 'button', onclick: async () => { if (await run(off, push.turnOff)) repaint(); } }, 'Éteindre');
+  return [h('div', { class: 'alerts' }, h('p', { class: 'state-on' }, 'Les notifications sont allumées sur cet appareil.'), h('div', { class: 'row' }, test, off), out)];
 }
 
 // Le navigateur peut changer d'abonnement : on le renvoie au serveur une fois par jour.
 async function syncPush() {
   const today = new Date().toDateString();
   if (load('abonnement', '') === today) return;
-  try { if (await push.current()) { await push.savePrefs({ ...prefs, tz: push.tz() }); save('abonnement', today); } } catch { /* on réessaiera demain */ }
+  try { if (await push.current()) { await push.keepAlive(); save('abonnement', today); } } catch { /* on réessaiera demain */ }
 }
 
 // ---------- Chargement ----------
