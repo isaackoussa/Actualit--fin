@@ -62,11 +62,28 @@ function reminder(a) {
   } }, label))), out));
 }
 
-function story(a, withReminder) {
+// L'explication complète : pourquoi, conséquences, à surveiller, sources.
+const ext = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
+const label = (a) => a.impact?.label ?? (a.impact ? 'Pourquoi, et ce que ça change' : 'Pourquoi, selon l’article');
+const quote = (a, text) => h('blockquote', {}, `« ${text.replace(/^[«"]\s?|\s?[»"]$/g, '')} » `, h('cite', {}, link(a, a.source)));
+function explain(a) {
+  const i = a.impact, s = a.said;
+  return h('div', { class: 'why effects' },
+    (s?.why || i?.why) && [h('h4', {}, s?.why ? 'Pourquoi, selon l’article' : 'Pourquoi, en général'), s?.why && quote(a, s.why), i?.why && h('p', {}, s?.why && h('b', {}, 'En général : '), i.why)],
+    (i || s?.then) && [h('h4', {}, i?.label ? 'À regarder' : 'Conséquences possibles'), s?.then && quote(a, s.then), i && effects(i.effects)],
+    i?.next && [h('h4', {}, 'La suite à surveiller'), h('p', {}, i.next)],
+    h('p', { class: 'refs' }, 'Sources : ', link(a, a.source), i?.ref && [', ', ext(i.ref[1], i.ref[0])], '.'));
+}
+const explained = (a) => Boolean(a.impact || a.said);
+// La citation est déjà sous les yeux : pas la peine de répéter l'extrait.
+const repeats = (a) => Boolean(a.said?.why && a.excerpt.slice(0, 60) === a.said.why.slice(0, 60));
+
+function story(a, withReminder, open) {
   return h('article', { class: 'story' }, meta(a), h('h3', {}, link(a)),
-    a.excerpt && h('p', { class: 'excerpt' }, a.excerpt), amount(a),
+    a.excerpt && !(open && repeats(a)) && h('p', { class: 'excerpt' }, a.excerpt), amount(a),
     h('div', { class: 'acts' },
-      a.impact && h('details', {}, h('summary', {}, a.impact.label ?? 'Ce que ça change ici'), h('div', { class: 'panel effects' }, h('h4', {}, a.impact.title), effects(a.impact.effects))),
+      explained(a) && h('details', { open }, h('summary', {}, label(a)), h('div', { class: 'panel' }, a.impact && h('p', { class: 'ptitle' }, a.impact.title), explain(a))),
+      link(a, `Lire sur ${a.source}`),
       withReminder && reminder(a), keepButton(a)));
 }
 const dealsOf = () => data.articles.filter((a) => a.deal).sort((x, y) => y.amount.xof - x.amount.xof);
@@ -89,10 +106,10 @@ const views = {
       h('section', { class: 'lead wrap' },
         h('p', { class: 'day' }, `${day(Date.now()).replace(/^./, (c) => c.toUpperCase())}. À jour ${ago(data.updatedAt)}.`),
         h('div', { class: 'lead-grid' },
-          h('div', {}, meta(top), h('h1', {}, link(top)), top.excerpt && h('p', { class: 'excerpt' }, top.excerpt), amount(top), keepButton(top)),
-          top.impact && h('div', { class: 'effects' }, h('h2', {}, top.impact.label ?? 'Ce que ça change ici'), effects(top.impact.effects)))),
+          h('div', {}, meta(top), h('h1', {}, link(top)), top.excerpt && !repeats(top) && h('p', { class: 'excerpt' }, top.excerpt), amount(top), h('div', { class: 'acts' }, link(top, `Lire sur ${top.source}`), keepButton(top))),
+          explained(top) && h('div', { class: 'lead-why' }, h('h2', {}, label(top)), explain(top)))),
       h('div', { class: 'wrap section cols' },
-        h('section', {}, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a)), h('a', { class: 'more', href: '#fil' }, `Lire tout le fil (${data.articles.length})`)),
+        h('section', {}, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a, false, true)), h('a', { class: 'more', href: '#fil' }, `Lire tout le fil (${data.articles.length})`)),
         h('section', {}, h('h2', {}, 'Gros coups, en FCFA'), deals.length ? [dealList(deals), h('a', { class: 'more', href: '#coups' }, 'Voir le classement')] : h('p', { class: 'lede' }, "Aucune opération chiffrée au-dessus de 5 milliards de FCFA ces dix derniers jours."))),
     ];
   },
@@ -243,7 +260,7 @@ function render() {
 function status() {
   const msg = data?.demo ? 'Démonstration : ces nouvelles et ces taux sont inventés.' : failed && data ? `Hors connexion : nouvelles de ${ago(data.updatedAt)}.`.replace('de il', "d'il").replace("de à l'instant", "d'à l'instant") : data && Date.now() - data.updatedAt > 6 * 36e5 ? 'Les sources ne répondent plus depuis plusieurs heures. Ces nouvelles peuvent dater.' : '';
   notice.textContent = msg; notice.hidden = !msg;
-  document.getElementById('sources').replaceChildren(...(data?.sources ?? []).map((s) => h('li', {}, `${s.name} : ${s.ok ? `${s.count} article${s.count > 1 ? 's' : ''} lu${s.count > 1 ? 's' : ''}` : 'ne répond pas'}`)));
+  document.getElementById('sources').replaceChildren(...(data?.sources ?? []).map((s) => h('li', {}, s.site ? ext(s.site, s.name) : s.name, ` : ${s.ok ? s.count === 0 ? 'rien de récent' : `${s.count} article${s.count > 1 ? 's' : ''} récent${s.count > 1 ? 's' : ''}` : 'ne répond pas'}`)));
 }
 
 async function refresh(force) {
@@ -257,7 +274,7 @@ async function refresh(force) {
   } catch { failed = true; }
   status();
   // Pendant une saisie ou une lecture, on ne redessine pas l'écran sous les doigts.
-  const busy = hadData && (/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) || scrollY > 200 || location.hash === '#alertes' || main.querySelector('details[open]'));
+  const busy = hadData && (/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) || scrollY > 200 || location.hash === '#alertes' || (location.hash.length > 1 && location.hash !== '#une' && main.querySelector('details[open]')));
   if (force || !hadData || (data?.updatedAt !== before && !busy)) render();
 }
 

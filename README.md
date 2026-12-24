@@ -1,6 +1,6 @@
 # Actualité Fin
 
-L'actualité financière de Côte d'Ivoire, d'Afrique de l'Ouest et du monde. Pour chaque nouvelle importante : ce qu'elle peut changer ici, et le montant en FCFA.
+L'actualité financière de Côte d'Ivoire, d'Afrique de l'Ouest et du monde. Pour chaque nouvelle importante : pourquoi, les conséquences possibles, la suite à surveiller, les sources et le montant en FCFA.
 
 ## Rubriques
 
@@ -36,7 +36,8 @@ npm test
 - `lib/feed.mjs` : lecture des flux RSS et Atom
 - `lib/classify.mjs` : zones et thèmes, par mots-clés
 - `lib/money.mjs` : montants repérés et convertis
-- `lib/impact.mjs` : les explications « Ce que ça change ici »
+- `lib/impact.mjs` : quelle explication pour quelle nouvelle, et les phrases citées de l'article
+- `lib/why.mjs` : le pourquoi, la suite à surveiller et la référence officielle
 - `lib/snapshot.mjs` : collecte, choix de la une
 - `lib/push.mjs` : qui reçoit quelle notification, et quand
 - `netlify/functions/` : `news` et `push` (API), `collect` et `notify` (tâches programmées)

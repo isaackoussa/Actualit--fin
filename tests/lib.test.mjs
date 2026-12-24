@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findAmounts, toXof, mainAmount } from '../lib/money.mjs';
 import { classify } from '../lib/classify.mjs';
-import { direction, findImpact } from '../lib/impact.mjs';
+import { direction, findImpact, RULES, quotes } from '../lib/impact.mjs';
+import { WHY } from '../lib/why.mjs';
 import { parseFeed, plain, cleanUrl, decodeBody } from '../lib/feed.mjs';
 import { refresh, similar } from '../lib/snapshot.mjs';
 import { demoSnapshot } from './fixtures/demo.mjs';
@@ -53,12 +54,26 @@ test('impact : la bonne règle', () => {
   assert.equal(findImpact('La Fed nomme un porte-parole', ''), null);
   assert.equal(findImpact('Une usine de cacao ouvre à San Pedro', ''), null);
 });
+test('chaque règle explique son pourquoi et la suite', () => {
+  for (const r of RULES) for (const d of ['any', 'up', 'down', 'hold']) if (r[d]) {
+    const w = WHY[r.id]; assert.ok(w?.next, r.id);
+    assert.ok(typeof w.why === 'string' ? w.why : w.why[d], `${r.id} ${d}`);
+    if (w.ref) assert.match(w.ref[1], /^https:/);
+  }
+});
+test('citations : la raison et la suite, mot pour mot, sans phrase coupée', () => {
+  const body = "Le ministre M. Koné a signé jeudi. L'accord vise à réduire les coupures de courant dans les villes du nord. Les travaux devraient commencer au premier trimestre de l'année prochaine. Il a ajouté que...";
+  assert.deepEqual(quotes(body), { why: "L'accord vise à réduire les coupures de courant dans les villes du nord.", then: "Les travaux devraient commencer au premier trimestre de l'année prochaine." });
+  assert.equal(quotes('Une séance calme, afin de mieux préparer la rentrée des classes et...'), null);
+});
 test('flux : CDATA, entités, Atom, adresses dangereuses', () => {
   const [a] = parseFeed('<rss><channel><item><title><![CDATA[L&rsquo;or &amp; le <b>FCFA</b>]]></title><link>https://x.test/a?utm_source=rss&amp;id=2</link><description>&lt;p&gt;Bon&amp;nbsp;jour&lt;/p&gt;</description></item><item><title>Piège</title><link>javascript:alert(1)</link></item></channel></rss>');
   assert.equal(a.title, 'L’or & le FCFA'); assert.equal(a.url, 'https://x.test/a?id=2'); assert.equal(a.excerpt, 'Bon jour'); assert.equal(a.time, null);
   assert.equal(parseFeed('<rss><channel><item><title>Piège</title><link>javascript:alert(1)</link></item></channel></rss>').length, 0);
   const [b] = parseFeed('<feed><entry><title>Atom</title><link rel="self" href="https://x.test/s"/><link href="https://x.test/b"/><updated>2026-12-01T00:00:00Z</updated></entry></feed>');
   assert.equal(b.url, 'https://x.test/b');
+  // Certains flux coupent leur extrait au milieu d'une entité HTML.
+  assert.equal(parseFeed('<rss><channel><item><title>T</title><link>https://x.test</link><description>une clientèle exigeante, ma&amp;i...</description></item></channel></rss>')[0].excerpt, 'une clientèle exigeante,…');
   assert.throws(() => parseFeed('<html><body>Accès refusé</body></html>'));
   assert.equal(plain('taux < 3 % et > 1 %'), 'taux < 3 % et > 1 %');
   assert.equal(cleanUrl('ftp://x'), null);
@@ -73,7 +88,8 @@ test('collecte : une panne garde les anciennes nouvelles et leur heure', async (
 });
 test('briefing : cinq nouvelles variées, dont une du monde', async () => {
   const s = await demoSnapshot();
-  assert.equal(s.briefing.length, 5); assert.equal(new Set(s.briefing).size, 5);
+  assert.equal(s.briefing.length, 5);
+  const ids = s.briefing.map((u) => s.articles.find((a) => a.url === u).impact?.id).filter(Boolean); assert.equal(new Set(ids).size, ids.length); assert.equal(new Set(s.briefing).size, 5);
   assert.ok(s.briefing.some((u) => s.articles.find((a) => a.url === u).zone === 'monde'));
   assert.ok(similar('La BCEAO maintient son taux directeur', 'BCEAO : le taux directeur est maintenu, maintient la banque'));
 });
