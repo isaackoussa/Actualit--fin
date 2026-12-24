@@ -16,7 +16,9 @@ export async function turnOn(prefs) {
   if ((await Notification.requestPermission()) !== 'granted') throw new Error("Tu n'as pas autorisé les notifications.");
   const reg = await ready();
   if (!(await reg.pushManager.getSubscription())) {
-    const { publicKey } = await (await fetch('/api/push')).json();
+    const res = await fetch('/api/push');
+    if (!res.ok) throw new Error('Le serveur ne répond pas. Recharge la page.');
+    const { publicKey } = await res.json();
     const raw = atob(publicKey.replace(/-/g, '+').replace(/_/g, '/'));
     await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
   }

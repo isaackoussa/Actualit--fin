@@ -1,6 +1,10 @@
 import { PEG, fcfa, inCurrency, exact, ago, day, fold, parseNumber } from './format.js';
 import { ZONES, REGIONS, COUNTRIES, inZone } from './countries.js';
+import { KINDS } from './kinds.js';
 import * as push from './push.js';
+import * as session from './identity.js';
+import * as motion from './motion.js';
+import { gate, explain as authError } from './gate.js';
 
 const THEMES = { 'gros-coup': 'Rachats et levées', assurance: 'Assurance', bourse: 'Bourse', dette: 'Dette et obligations', monnaie: 'Monnaie et taux', banque: 'Banque et crédit', matieres: 'Matières premières', entreprises: 'Entreprises et économie' };
 const SIGNS = { plus: 'Favorable', moins: 'Défavorable', suivre: 'À suivre' };
@@ -8,9 +12,13 @@ const RATE_NAMES = { USD: 'Dollar américain', GBP: 'Livre sterling', CNY: 'Yuan
 
 const main = document.getElementById('contenu');
 const notice = document.getElementById('notice');
-let data = null, failed = false;
-const noFilter = () => ({ zone: '', country: '', theme: '', media: '', q: '', shown: 30 });
+let data = null, failed = false, entered = false;
+let deals = null, dealsFailed = false; // financements et notations, chargés à part
+const months = new Map(); // archives du fil, par mois
+const noFilter = () => ({ zone: '', country: '', theme: '', media: '', q: '', month: '', shown: 30 });
 let filters = noFilter();
+let dealView = { kind: 'montages', zone: '', q: '', sort: 'date', shown: 25 };
+let noteView = { agency: '', shown: 30 };
 
 // ---------- Outils ----------
 function h(tag, props, ...kids) {
@@ -39,6 +47,7 @@ function keepButton(a) {
     b.setAttribute('aria-pressed', String(isKept()));
     b.setAttribute('aria-label', `${label(isKept())} : ${a.title}`);
     b.textContent = label(isKept());
+    if (isKept()) { motion.keptIn(); navigator.vibrate?.(8); }
   });
   return b;
 }
@@ -47,6 +56,8 @@ function keepButton(a) {
 const NAMES = Object.fromEntries(COUNTRIES);
 const place = (a) => (a.countries?.length ? a.countries.slice(0, 2).map((c) => NAMES[c]).join(' et ') : a.zone === 'afrique' ? 'Afrique' : ZONES[a.zone]);
 const meta = (a) => h('p', { class: 'meta' }, `${place(a)}, ${a.source}, ${ago(a.time)}`);
+// Photo fournie par le flux du média ; si elle ne charge pas, elle disparaît sans laisser de trou.
+const photo = (a, cls) => a.image && h('img', { class: cls, src: a.image, alt: '', loading: cls === 'thumb' ? 'lazy' : null, decoding: 'async', referrerpolicy: 'no-referrer', onerror: (e) => e.target.remove() });
 const amount = (a) => a.amount && h('p', { class: 'amount' }, fcfa(a.amount.xof), a.amount.cur !== 'XOF' && h('small', {}, ` pour ${inCurrency(a.amount.value, a.amount.cur)}`));
 const effects = (list) => h('ul', {}, list.map((e) => h('li', {}, h('span', { class: `sign ${e.sign}` }, SIGNS[e.sign]), h('p', {}, h('b', {}, e.who), ' : ', e.why))));
 
@@ -82,7 +93,7 @@ const explained = (a) => Boolean(a.impact || a.said);
 const repeats = (a) => Boolean(a.said?.why && a.excerpt.slice(0, 60) === a.said.why.slice(0, 60));
 
 function story(a, withReminder, open) {
-  return h('article', { class: 'story' }, meta(a), h('h3', {}, link(a)),
+  return h('article', { class: 'story' }, h('div', { class: 'story-top' }, h('div', {}, meta(a), h('h3', {}, link(a))), photo(a, 'thumb')),
     a.excerpt && !(open && repeats(a)) && h('p', { class: 'excerpt' }, a.excerpt), amount(a),
     h('div', { class: 'acts' },
       explained(a) && h('details', { open }, h('summary', {}, label(a)), h('div', { class: 'panel' }, a.impact && h('p', { class: 'ptitle' }, a.impact.title), explain(a))),
@@ -98,30 +109,99 @@ function dealList(deals) {
 }
 const empty = (title, text, btn) => h('div', { class: 'empty' }, h('h2', {}, title), h('p', {}, text), btn);
 
+// ---------- Montages ----------
+const structured = (a) => KINDS[a.fin.kind].structured !== false;
+const termText = (f) => [f.rate && `${exact(f.rate, 3)} %`, f.years && `${f.years} ans`].filter(Boolean).join(' sur ');
+const MOVES = { up: ['Relevée', 'plus'], down: ['Abaissée', 'moins'], hold: ['Maintenue', 'suivre'], new: ['Nouvelle note', 'suivre'] };
+const monthName = (t) => new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(t);
+const span = (list) => (list.length ? `Articles publiés depuis ${monthName(Math.min(...list.map((a) => a.time)))}.` : '');
+const manual = (k) => h('div', { class: 'panel manual' }, h('p', {}, k.how), h('dl', {}, [['À quoi ça sert', k.why], ['Qui porte le risque', k.risk], ['À vérifier', k.watch]].map(([t, d]) => h('div', {}, h('dt', {}, t), h('dd', {}, d)))));
+// La fiche d'une opération : le montant d'abord, puis les conditions, comme en tête d'un contrat de prêt.
+function sheet(a) {
+  const f = a.fin, k = KINDS[f.kind], facts = [['Taux', f.rate && `${exact(f.rate, 3)} %`], ['Durée', f.years && `${f.years} ans`]].filter(([, v]) => v);
+  return h('article', { class: 'sheet' },
+    h('div', { class: 'sum' }, h('p', { class: 'kind' }, k.name), a.amount ? [h('p', { class: 'num' }, fcfa(a.amount.xof)), a.amount.cur !== 'XOF' && h('small', {}, inCurrency(a.amount.value, a.amount.cur))] : h('p', { class: 'none' }, 'Montant non précisé')),
+    h('div', { class: 'what' }, meta(a), h('h3', {}, link(a)),
+      facts.length > 0 && h('dl', { class: 'facts' }, facts.map(([t, v]) => h('div', {}, h('dt', {}, t), h('dd', {}, v)))),
+      h('div', { class: 'acts' }, h('details', {}, h('summary', {}, 'Comprendre l’opération'), h('div', { class: 'panel' }, a.excerpt && h('p', {}, a.excerpt), f.lead && [h('h4', {}, 'Qui a monté l’opération'), quote(a, f.lead)], k.how && [h('h4', {}, k.name), manual(k)], explained(a) && explain(a))), keepButton(a)),
+      h('p', { class: 'refs' }, 'Lire : ', [{ source: a.source, url: a.url }, ...(a.also ?? [])].map((x, i) => [i > 0 && ', ', ext(x.url, x.source)]))));
+}
+
 // ---------- Rubriques ----------
 const views = {
   une() {
     const byUrl = new Map(data.articles.map((a) => [a.url, a]));
     const [top, ...rest] = data.briefing.map((u) => byUrl.get(u)).filter(Boolean);
-    if (!top) return h('div', { class: 'wrap section' }, empty("Aucune nouvelle ces trois derniers jours", "Les sources n'ont rien publié de récent, ou elles ne répondent pas. Leur état est en bas de page.", retryButton()));
-    const deals = dealsOf().slice(0, 3);
-    return [
-      h('section', { class: 'lead wrap' },
-        h('p', { class: 'day' }, `${day(Date.now()).replace(/^./, (c) => c.toUpperCase())}. À jour ${ago(data.updatedAt)}.`),
-        h('div', { class: 'lead-grid' },
-          h('div', {}, meta(top), h('h1', {}, link(top)), top.excerpt && !repeats(top) && h('p', { class: 'excerpt' }, top.excerpt), amount(top), h('div', { class: 'acts' }, link(top, `Lire sur ${top.source}`), keepButton(top))),
-          explained(top) && h('div', { class: 'lead-why' }, h('h2', {}, label(top)), explain(top)))),
-      h('div', { class: 'wrap section cols' },
-        h('section', {}, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a, false, true)), h('div', { class: 'acts' }, h('a', { href: '#fil' }, `Lire tout le fil (${data.articles.length})`), h('a', { href: '#medias' }, 'Voir les médias'))),
-        h('section', {}, h('h2', {}, 'Gros coups, en FCFA'), deals.length ? [dealList(deals), h('a', { class: 'more', href: '#coups' }, 'Voir le classement')] : h('p', { class: 'lede' }, "Aucune opération chiffrée au-dessus de 5 milliards de FCFA ces dix derniers jours."))),
-    ];
+    if (!top) return h('div', { class: 'wrap section' }, empty("Aucune nouvelle ces trois derniers jours", "Les sources n'ont rien publié de récent, ou elles ne répondent pas. Leur état est dans la page Médias.", retryButton()));
+    const recent = (deals?.financings ?? data.articles.filter((a) => a.fin)).filter((a) => structured(a) && a.amount).slice(0, 5);
+    const notes = (deals?.ratings ?? data.articles.filter((a) => a.rating)).filter((a) => a.rating.grades).slice(0, 5);
+    return h('div', { class: 'wrap section' },
+      h('p', { class: 'day' }, `${day(Date.now()).replace(/^./, (c) => c.toUpperCase())}. À jour ${ago(data.updatedAt)}.`),
+      h('div', { class: 'home' },
+        h('div', {},
+          h('article', { class: 'lead' }, photo(top, 'cover'), meta(top), h('h1', {}, link(top)), top.excerpt && !repeats(top) && h('p', { class: 'excerpt' }, top.excerpt), amount(top),
+            explained(top) && h('div', { class: 'panel' }, h('h2', {}, label(top)), explain(top)),
+            h('div', { class: 'acts' }, link(top, `Lire sur ${top.source}`), keepButton(top))),
+          h('section', { class: 'after' }, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a)), h('a', { class: 'more', href: '#fil' }, `Lire tout le fil (${data.articles.length} articles)`))),
+        h('div', { class: 'aside' },
+          h('section', {}, h('h2', {}, 'Derniers montages'), recent.length ? [h('ul', { class: 'mini' }, recent.map((a) => h('li', {}, h('p', { class: 'kind' }, KINDS[a.fin.kind].name), h('b', { class: 'num' }, fcfa(a.amount.xof)), link(a), h('p', { class: 'meta' }, [termText(a.fin), a.source, ago(a.time)].filter(Boolean).join(', '))))), h('a', { class: 'more', href: '#montages' }, 'Voir tous les montages')] : h('p', { class: 'lede' }, 'Aucun montage chiffré ces derniers jours.')),
+          notes.length > 0 && h('section', {}, h('h2', {}, 'Dernières notations'), h('ul', { class: 'mini notes' }, notes.map((a) => h('li', {}, h('b', { class: 'num' }, a.rating.grades[0]), h('div', {}, link(a), h('p', { class: 'meta' }, `${a.rating.agency}, ${ago(a.time)}`))))), h('a', { class: 'more', href: '#notes' }, 'Voir toutes les notations')))));
+  },
+
+  montages() {
+    const list = h('div', { class: 'ledger', 'aria-live': 'polite' }), how = h('div', {});
+    const all = deals.financings;
+    const inKind = (a, k) => (k === 'montages' ? structured(a) : a.fin.kind === k);
+    const draw = () => {
+      const q = fold(dealView.q.trim()), k = KINDS[dealView.kind];
+      const found = all.filter((a) => inKind(a, dealView.kind) && inZone(a.zone, dealView.zone) && (!q || fold(`${a.title} ${a.excerpt} ${a.fin.lead ?? ''} ${place(a)}`).includes(q)));
+      if (dealView.sort === 'montant') found.sort((x, y) => (y.amount?.xof ?? 0) - (x.amount?.xof ?? 0));
+      how.replaceChildren(k?.how ? h('details', { class: 'howto', open: true }, h('summary', {}, `${k.name} : comment ça marche`), manual(k)) : '');
+      list.replaceChildren(...(found.length ? [h('p', { class: 'meta count' }, `${found.length} opération${found.length > 1 ? 's' : ''}`), ...found.slice(0, dealView.shown).map(sheet),
+        found.length > dealView.shown ? h('button', { class: 'ghost', type: 'button', onclick: () => { dealView.shown += 25; draw(); } }, 'Afficher 25 opérations de plus') : '']
+        : [empty('Aucune opération avec ces filtres', 'Choisis un autre type, une autre zone ou un mot plus court.', h('button', { class: 'btn', type: 'button', onclick: () => { dealView = { kind: 'montages', zone: '', q: '', sort: 'date', shown: 25 }; render(); } }, 'Effacer les filtres'))]));
+    };
+    const count = (k) => all.filter((a) => inKind(a, k)).length;
+    const kinds = ['montages', ...Object.keys(KINDS)].filter((k) => count(k));
+    const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Type de financement' }, kinds.map((k) => h('button', { type: 'button', 'aria-pressed': String(dealView.kind === k), onclick: (e) => { dealView.kind = k; dealView.shown = 25; for (const b of chips.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); draw(); motion.filtered(list); } }, k === 'montages' ? 'Tous les montages' : KINDS[k].short, h('small', {}, count(k)))));
+    const pick = (label, key, options) => { const s = h('select', { onchange: (e) => { dealView[key] = e.target.value; dealView.shown = 25; draw(); motion.filtered(list); } }, options.map(([v, n]) => h('option', { value: v }, n))); s.value = dealView[key]; return h('label', { class: 'field' }, label, s); };
+    const q = h('input', { id: 'mq', type: 'search', placeholder: 'Ex. BOAD, FCTC, solaire', oninput: (e) => { dealView.q = e.target.value; dealView.shown = 25; draw(); } }); q.value = dealView.q;
+    draw();
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Montages et financements'),
+      h('p', { class: 'lede' }, `Qui emprunte, combien, à quel taux et sur combien de temps. ${span(all)}`),
+      chips, h('div', { class: 'filters three' }, pick('Zone', 'zone', [['', 'Toutes les zones'], ...Object.entries(ZONES)]), pick('Classer par', 'sort', [['date', 'Date'], ['montant', 'Montant']]), h('label', { class: 'field' }, 'Mot cherché', q)), how, list);
+  },
+
+  notes() {
+    const all = deals.ratings, list = h('div', { 'aria-live': 'polite' });
+    const draw = () => {
+      const found = all.filter((a) => !noteView.agency || a.rating.agency === noteView.agency);
+      list.replaceChildren(h('ul', { class: 'rating-list' }, found.slice(0, noteView.shown).map((a) => { const r = a.rating; return h('li', {},
+        h('p', { class: 'grade' }, h('b', {}, r.grades?.[0] ?? 'Sans note'), r.grades?.[1] && h('small', {}, `et ${r.grades[1]}`)),
+        h('div', {}, meta(a), h('h3', {}, link(a)), (r.move || r.outlook) && h('p', { class: 'moves' }, r.move && h('span', { class: `sign ${MOVES[r.move][1]}` }, MOVES[r.move][0]), r.outlook && `Perspective ${r.outlook}`),
+          h('div', { class: 'acts' }, a.excerpt && h('details', {}, h('summary', {}, 'Ce que dit l’article'), h('div', { class: 'panel' }, h('p', {}, a.excerpt), explained(a) && explain(a))), link(a, `Lire sur ${a.source}`), keepButton(a)))); })),
+        found.length > noteView.shown ? h('button', { class: 'ghost', type: 'button', onclick: () => { noteView.shown += 30; draw(); } }, 'Afficher 30 notations de plus') : '');
+    };
+    const n = (x) => all.filter((a) => !x || a.rating.agency === x).length;
+    const names = [...new Set(all.map((a) => a.rating.agency))].sort((x, y) => (y === 'Bloomfield') - (x === 'Bloomfield') || n(y) - n(x));
+    if (noteView.agency && !names.includes(noteView.agency)) noteView.agency = '';
+    const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Agence' }, ['', ...names].map((x) => h('button', { type: 'button', 'aria-pressed': String(noteView.agency === x), onclick: (e) => { noteView = { agency: x, shown: 30 }; for (const b of chips.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); draw(); motion.filtered(list); } }, x || 'Toutes', h('small', {}, n(x)))));
+    draw();
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Notations'), h('p', { class: 'lede' }, `Les avis de Bloomfield, l’agence d’Abidjan, et des autres agences, tels que la presse les rapporte. ${all.length ? span(all) : ''}`),
+      h('details', { class: 'howto' }, h('summary', {}, 'Lire une note sans se tromper'), h('div', { class: 'panel manual' },
+        h('p', {}, 'Une note mesure la capacité à rembourser une dette. AAA est la meilleure. De AAA à BBB-, on parle de catégorie investissement ; en dessous, de catégorie spéculative. Moody’s écrit Baa3 pour BBB-.'),
+        h('p', {}, 'Bloomfield, GCR et WARA notent surtout en monnaie locale, sur une échelle propre à la région. Un A+ de Bloomfield ne se compare donc pas à un A+ de S&P, donné à l’échelle du monde et souvent en devises.'),
+        h('p', {}, 'La note de court terme (A1, par exemple) concerne les dettes de moins d’un an. La perspective dit dans quel sens la note pourrait bouger.'))),
+      chips, all.length ? list : empty('Pas encore de notation', 'Les prochaines notes publiées apparaîtront ici.'));
   },
 
   fil() {
     const list = h('div', { 'aria-live': 'polite' });
     const draw = () => {
       const q = fold(filters.q.trim());
-      const found = data.articles.filter((a) => inZone(a.zone, filters.zone) && (!filters.country || a.countries?.includes(filters.country)) && (!filters.theme || a.themes.includes(filters.theme)) && (!filters.media || a.source === filters.media) && (!q || fold(`${a.title} ${a.excerpt} ${a.source}`).includes(q)));
+      const pool = filters.month ? months.get(filters.month) : data.articles;
+      if (!pool) { list.replaceChildren(...skeleton('Chargement du mois')); loadMonth(filters.month).then(draw, () => list.replaceChildren(empty('Ce mois ne charge pas', 'Vérifie ta connexion, puis réessaie.', h('button', { class: 'btn', type: 'button', onclick: draw }, 'Réessayer')))); return; }
+      const found = pool.filter((a) => inZone(a.zone, filters.zone) && (!filters.country || a.countries?.includes(filters.country)) && (!filters.theme || a.themes.includes(filters.theme)) && (!filters.media || a.source === filters.media) && (!q || fold(`${a.title} ${a.excerpt} ${a.source}`).includes(q)));
       if (!found.length) return list.replaceChildren(empty('Rien avec ces filtres', 'Essaie un autre pays, un autre thème ou un mot plus court.', h('button', { class: 'btn', type: 'button', onclick: () => { filters = noFilter(); render(); } }, 'Effacer les filtres')));
       list.replaceChildren(...found.slice(0, filters.shown).map((a) => story(a)),
         ...(found.length > filters.shown ? [h('button', { class: 'btn', type: 'button', style: 'margin-top:20px', onclick: () => { filters.shown += 30; draw(); } }, 'Afficher 30 articles de plus')] : []));
@@ -129,7 +209,7 @@ const views = {
     const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Zone' }, [['', 'Toutes'], ...Object.entries(ZONES)].map(([id, name]) => h('button', { type: 'button', 'aria-pressed': String(filters.zone === id), onclick: (e) => {
       filters.zone = id; filters.shown = 30; filters.country = country.value = '';
       for (const b of chips.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
-      draw();
+      draw(); motion.filtered(list);
     } }, name)));
     const press = () => { for (const b of chips.children) b.setAttribute('aria-pressed', String(b === chips.children[0])); chips.scrollLeft = 0; };
     const total = (code) => data.articles.filter((a) => a.countries?.includes(code)).length;
@@ -144,11 +224,14 @@ const views = {
     theme.value = filters.theme;
     const media = h('select', { id: 'media', onchange: (e) => { filters.media = e.target.value; filters.shown = 30; draw(); } }, h('option', { value: '' }, 'Tous les médias'), [...new Set([...data.sources.map((s) => s.name), filters.media])].filter(Boolean).map((n) => h('option', { value: n }, n)));
     media.value = filters.media;
+    const past = Array.from({ length: 5 }, (_, i) => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1, 12)); });
+    const when = h('select', { id: 'mois', onchange: (e) => { filters.month = e.target.value; filters.shown = 30; draw(); } }, h('option', { value: '' }, 'Dix derniers jours'), past.map((d) => h('option', { value: d.toISOString().slice(0, 7) }, monthName(d))));
+    when.value = filters.month;
     const q = h('input', { id: 'q', type: 'search', placeholder: 'Ex. eurobond', oninput: (e) => { filters.q = e.target.value; filters.shown = 30; draw(); } });
     q.value = filters.q;
     draw();
-    return h('div', { class: 'wrap section' }, h('h1', {}, 'Le fil'), h('p', { class: 'lede' }, 'Les dix derniers jours, du plus récent au plus ancien. Trois mois pour la BCEAO et la BRVM, qui publient moins.'),
-      h('div', { class: 'tools' }, chips, h('div', { class: 'filters' }, h('label', { class: 'field' }, 'Pays', country), h('label', { class: 'field' }, 'Thème', theme), h('label', { class: 'field' }, 'Média', media), h('label', { class: 'field' }, 'Mot cherché', q))), list);
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Le fil'), h('p', { class: 'lede' }, 'Choisis une période : les dix derniers jours, ou un mois entier jusqu’à quatre mois en arrière.'),
+      h('div', { class: 'tools' }, chips, h('div', { class: 'filters' }, h('label', { class: 'field' }, 'Période', when), h('label', { class: 'field' }, 'Pays', country), h('label', { class: 'field' }, 'Thème', theme), h('label', { class: 'field' }, 'Média', media), h('label', { class: 'field wide' }, 'Mot cherché', q))), list);
   },
 
   medias() {
@@ -158,14 +241,14 @@ const views = {
         h('div', {}, last ? [h('p', { class: 'meta' }, `${s.ok ? '' : 'Ne répond pas en ce moment. '}Dernier article, ${ago(last.time)}`), link(last)] : h('p', { class: 'meta' }, s.ok ? 'Rien de récent sur la finance.' : 'Ne répond pas en ce moment.')),
         h('div', { class: 'acts' }, last && h('a', { href: '#fil', onclick: () => { filters = { ...noFilter(), media: s.name }; } }, `Voir ses articles (${data.articles.filter((a) => a.source === s.name).length})`), ext(s.site, 'Ouvrir le site')));
     };
-    return h('div', { class: 'wrap section' }, h('h1', {}, 'Les médias'), h('p', { class: 'lede' }, `${data.sources.length} médias lus toutes les 30 minutes. L’app reprend le titre, un court extrait et le lien. Certains articles sont réservés aux abonnés du média.`), h('ul', {}, data.sources.map(row)));
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Les médias'), h('p', { class: 'lede' }, `${data.sources.length} médias lus toutes les heures. L’app reprend le titre, un court extrait et le lien. Certains articles sont réservés aux abonnés du média.`), h('ul', {}, data.sources.map(row)));
   },
 
   coups() {
-    const deals = dealsOf();
-    return h('div', { class: 'wrap section wide' }, h('h1', {}, 'Les gros coups'),
-      h('p', { class: 'lede' }, 'Rachats, levées de fonds, emprunts et investissements de plus de 5 milliards de FCFA, du plus gros au plus petit. Le montant est lu automatiquement dans le titre ou l’extrait : vérifie-le dans l’article.'),
-      deals.length ? dealList(deals.slice(0, 40)) : empty('Pas de gros coup pour le moment', 'Aucune opération chiffrée dans les dix derniers jours.'));
+    const big = dealsOf();
+    return h('div', { class: 'wrap section wide' }, h('h1', {}, 'Les plus gros montants'),
+      h('p', { class: 'lede' }, 'Dans le monde entier, ces dix derniers jours : rachats, levées de fonds, emprunts et investissements de plus de 5 milliards de FCFA. Le montant est lu automatiquement dans le titre ou l’extrait : vérifie-le dans l’article.'),
+      big.length ? dealList(big.slice(0, 40)) : empty('Pas de gros coup pour le moment', 'Aucune opération chiffrée dans les dix derniers jours.'));
   },
 
   fcfa() {
@@ -199,6 +282,20 @@ const views = {
         h('p', { class: 'meta', style: 'margin-top:12px' }, data.rates ? [`Taux indicatifs du ${day(data.rates.at)}, `, h('a', { href: 'https://www.exchangerate-api.com', target: '_blank', rel: 'noopener' }, 'Rates By Exchange Rate API'), '. Ta banque applique les siens.'] : 'Les autres devises sont indisponibles pour le moment.')));
   },
 
+  plus() {
+    const rows = [['coups', 'Les plus gros montants', 'Le classement mondial des dix derniers jours'], ['fcfa', 'Convertir en FCFA', 'Et les devises du jour'], ['gardes', 'Gardés', kept.length ? `${kept.length} article${kept.length > 1 ? 's' : ''} sur cet appareil` : 'Tes articles mis de côté'], ['alertes', 'Alertes et rappels', 'Briefing du matin, mots suivis'], ['medias', 'Médias lus', `${data.sources.length} sources et leur état`], ['compte', 'Mon compte', 'Mot de passe et déconnexion']];
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Plus'), h('ul', { class: 'menu' }, rows.map(([id, t, d]) => h('li', {}, h('a', { href: `#${id}` }, h('b', {}, t), h('span', {}, d))))));
+  },
+
+  compte() {
+    const out = h('p', { role: 'status', class: 'lede' });
+    const pass = h('input', { id: 'nouveau', type: 'password', minlength: 10, required: true, autocomplete: 'new-password' });
+    const btn = h('button', { class: 'btn', type: 'submit' }, 'Changer le mot de passe');
+    const form = h('form', { class: 'conv', onsubmit: async (e) => { e.preventDefault(); btn.disabled = true; out.textContent = ''; try { await session.newPassword(pass.value); pass.value = ''; out.textContent = 'Mot de passe changé.'; } catch (err) { out.textContent = authError(err); } btn.disabled = false; } }, h('label', { class: 'field' }, 'Nouveau mot de passe, 10 caractères au moins', pass), h('div', { class: 'row' }, btn), out);
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Mon compte'), h('p', { class: 'lede' }, 'Ton adresse sert seulement à ouvrir l’app.'), form,
+      h('section', { class: 'leave' }, h('h2', {}, 'Quitter cet appareil'), h('p', { class: 'lede' }, 'Les nouvelles enregistrées ici seront effacées. Tes articles gardés restent sur l’appareil.'), h('button', { class: 'ghost', type: 'button', onclick: quit }, 'Me déconnecter')));
+  },
+
   gardes() {
     return h('div', { class: 'wrap section' }, h('h1', {}, 'Gardés'), kept.length ? [h('p', { class: 'lede' }, 'Enregistrés sur cet appareil seulement.'), kept.map((a) => story(a, true))] : empty('Rien de gardé', 'Appuie sur « Garder » sous un article pour le retrouver ici, même hors connexion.'));
   },
@@ -217,7 +314,7 @@ const views = {
 };
 
 // ---------- Réglages des notifications ----------
-let prefs = { daily: true, time: '07:00', deals: true, themes: [], words: [], ...load('alertes', {}) };
+let prefs = { daily: true, time: '07:00', deals: true, struct: true, notes: false, themes: [], words: [], ...load('alertes', {}) };
 
 function alertsForm(state, on, repaint) {
   if (state === 'install') return [empty("Ajoute d'abord l'app à l'écran d'accueil", 'Sur iPhone et iPad, les notifications marchent seulement avec l’app installée : bouton Partager de Safari, puis « Sur l’écran d’accueil ». Ouvre ensuite l’app depuis son icône.')];
@@ -233,10 +330,12 @@ function alertsForm(state, on, repaint) {
   const time = h('select', { id: 'heure' }, Array.from({ length: 48 }, (_, i) => { const v = `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`; return h('option', { value: v }, v.replace(':', ' h ')); }));
   time.value = prefs.time;
   const [deals, dealsRow] = check('Les très gros coups', 'Au-dessus de 100 milliards de FCFA, partout dans le monde.', prefs.deals);
+  const [struct, structRow] = check('Les montages structurés', 'Titrisation, prêt syndiqué, sukuk, financement de projet, garantie.', prefs.struct);
+  const [notes, notesRow] = check('Les notations', 'Bloomfield, Moody’s, Fitch, S&P et les autres.', prefs.notes);
   const themes = Object.entries(THEMES).map(([id, n]) => [id, ...check(n, null, prefs.themes.includes(id))]);
   const words = h('input', { id: 'mots', value: prefs.words.join(', '), placeholder: 'Ex. CIMA, Sonatel, hévéa', autocomplete: 'off' });
   const collect = () => {
-    prefs = { daily: daily.checked, time: time.value, tz: push.tz(), deals: deals.checked, themes: themes.filter(([, i]) => i.checked).map(([id]) => id), words: words.value.split(',').map((w) => w.trim()).filter(Boolean).slice(0, 10) };
+    prefs = { daily: daily.checked, time: time.value, tz: push.tz(), deals: deals.checked, struct: struct.checked, notes: notes.checked, themes: themes.filter(([, i]) => i.checked).map(([id]) => id), words: words.value.split(',').map((w) => w.trim()).filter(Boolean).slice(0, 10) };
     save('alertes', prefs);
     return prefs;
   };
@@ -246,7 +345,7 @@ function alertsForm(state, on, repaint) {
     if (ok && !on) repaint();
   } },
     h('fieldset', {}, h('legend', {}, 'Chaque jour'), dailyRow, h('label', { class: 'field' }, 'Heure', time)),
-    h('fieldset', {}, h('legend', {}, 'Dès que ça sort'), dealsRow, h('div', { class: 'checks' }, themes.map(([, , row]) => row)),
+    h('fieldset', {}, h('legend', {}, 'Dès que ça sort'), dealsRow, structRow, notesRow, h('div', { class: 'checks' }, themes.map(([, , row]) => row)),
       h('label', { class: 'field' }, 'Mots suivis, séparés par des virgules (10 au plus)', words)));
   const submit = h('button', { class: 'btn', type: 'submit' }, on ? 'Enregistrer' : 'Allumer les notifications');
   const actions = h('div', { class: 'row' }, submit);
@@ -269,46 +368,105 @@ async function syncPush() {
 // ---------- Chargement ----------
 const retryButton = () => h('button', { class: 'btn', type: 'button', onclick: () => refresh(true) }, 'Réessayer');
 
+const skeleton = (text) => [h('p', { class: 'meta', role: 'status' }, text), ...['82%', '60%', '94%', '70%', '88%'].map((w) => h('div', { class: 'sk', style: `width:${w}` }))];
+const OFFLINE = ['gardes', 'alertes', 'compte'], ARCHIVE = ['montages', 'notes'];
+
 function render() {
+  if (!entered) return;
+  document.getElementById('entete').hidden = document.getElementById('pied').hidden = false;
+  document.body.classList.remove('locked');
   const id = Object.hasOwn(views, location.hash.slice(1)) ? location.hash.slice(1) : 'une';
-  for (const a of document.querySelectorAll('#nav a, .bell')) a.hash === `#${id}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-  if (!data && id !== 'gardes' && id !== 'alertes') {
+  for (const a of document.querySelectorAll('#nav a, .bell')) a.hash === `#${id}` || (a.hash === '#plus' && ['coups', 'fcfa', 'gardes', 'medias', 'compte'].includes(id)) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  motion.moveMark();
+  if (ARCHIVE.includes(id) && !deals) {
+    main.replaceChildren(h('div', { class: 'wrap section' }, dealsFailed ? empty('Les opérations ne chargent pas', 'Vérifie ta connexion, puis réessaie.', h('button', { class: 'btn', type: 'button', onclick: () => { dealsFailed = false; render(); loadDeals(); } }, 'Réessayer')) : skeleton('Chargement des opérations')));
+    return;
+  }
+  if (!data && !OFFLINE.includes(id) && !ARCHIVE.includes(id)) {
     main.replaceChildren(h('div', { class: 'wrap section' }, failed
       ? empty('Les nouvelles ne chargent pas', 'Vérifie ta connexion, puis réessaie. Tes articles gardés restent lisibles.', retryButton())
-      : [h('p', { class: 'meta', role: 'status' }, 'Chargement des nouvelles'), ...['82%', '60%', '94%', '70%', '88%'].map((w) => h('div', { class: 'sk', style: `width:${w}` }))]));
+      : skeleton('Chargement des nouvelles')));
     return;
   }
   main.replaceChildren(...[views[id]()].flat());
+  if (id === 'coups') motion.grow(main);
 }
 
 function status() {
   const msg = data?.demo ? 'Démonstration : ces nouvelles et ces taux sont inventés.' : failed && data ? `Hors connexion : nouvelles de ${ago(data.updatedAt)}.`.replace('de il', "d'il").replace("de à l'instant", "d'à l'instant") : data && Date.now() - data.updatedAt > 6 * 36e5 ? 'Les sources ne répondent plus depuis plusieurs heures. Ces nouvelles peuvent dater.' : '';
   notice.textContent = msg; notice.hidden = !msg;
-  document.getElementById('sources').replaceChildren(...(data?.sources ?? []).map((s) => h('li', {}, s.site ? ext(s.site, s.name) : s.name, ` : ${s.ok ? s.count === 0 ? 'rien de récent' : `${s.count} article${s.count > 1 ? 's' : ''} récent${s.count > 1 ? 's' : ''}` : 'ne répond pas'}`)));
 }
+
+// Toute réponse 401 renvoie à l'entrée, après un essai de renouvellement de la session.
+async function api(path) {
+  let res = await fetch(path);
+  if (res.status === 401 && (await session.renew().catch(() => false))) res = await fetch(path);
+  if (res.status === 401) { lock('Ta session est terminée. Connecte-toi pour continuer.'); throw new Error('401'); }
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+async function loadDeals() {
+  try { deals = await api('/api/archive'); dealsFailed = false; save('dossiers', deals); } catch { deals ??= load('dossiers', null); dealsFailed = !deals; }
+  const id = location.hash.slice(1);
+  if (entered && (ARCHIVE.includes(id) || ((id === '' || id === 'une') && scrollY < 200 && !main.querySelector('details[open]')))) render();
+}
+async function loadMonth(m) { months.set(m, (await api(`/api/archive?mois=${m}`)).articles); }
 
 async function refresh(force) {
   if (force) { failed = false; if (!data) render(); }
   const hadData = Boolean(data), before = data?.updatedAt;
   try {
-    const res = await fetch('/api/news');
-    if (!res.ok) throw new Error(res.status);
-    data = await res.json(); failed = false;
+    data = await api('/api/news'); failed = false;
     if (!data.demo) save('dernier', data);
-  } catch { failed = true; }
+  } catch { if (!entered) return; failed = true; }
   status();
   // Pendant une saisie ou une lecture, on ne redessine pas l'écran sous les doigts.
-  const busy = hadData && (/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) || scrollY > 200 || location.hash === '#alertes' || (location.hash.length > 1 && location.hash !== '#une' && main.querySelector('details[open]')));
+  const busy = hadData && (/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) || scrollY > 200 || ['#alertes', '#compte'].includes(location.hash) || (location.hash.length > 1 && location.hash !== '#une' && main.querySelector('details[open]')));
   if (force || !hadData || (data?.updatedAt !== before && !busy)) render();
 }
 
-addEventListener('hashchange', () => {
-  if (location.hash === '#contenu') return;
-  render(); scrollTo(0, 0); main.focus({ preventScroll: true });
-});
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (!data || Date.now() - data.updatedAt > 30 * 6e4)) refresh(); });
-addEventListener('online', () => refresh());
+// ---------- Entrée et sortie ----------
+const forget = () => { for (const k of ['dernier', 'dossiers', 'membre']) localStorage.removeItem(`actu-${k}`); data = deals = null; months.clear(); };
+function lock(message, extra = {}) {
+  entered = false; forget();
+  notice.hidden = true;
+  document.getElementById('entete').hidden = document.getElementById('pied').hidden = true;
+  document.body.classList.add('locked');
+  main.replaceChildren(gate({ h, message, ...extra, onEnter: open }));
+}
+function open() {
+  entered = true; save('membre', true); failed = false;
+  data = load('dernier', null); deals = load('dossiers', null);
+  if (/_token=|^#error/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  motion.landed(location.hash.slice(1) || 'une');
+  status(); render(); scrollTo(0, 0); refresh(); loadDeals();
+}
+async function quit() {
+  // On coupe aussi les notifications de cet appareil.
+  try { await push.turnOff(); } catch { /* pas abonné, ou hors connexion */ }
+  try { await session.leave(); } catch { /* hors connexion : la session locale est effacée quand même */ }
+  localStorage.removeItem('gotrue.user');
+  for (const c of ['nf_jwt', 'nf_refresh']) document.cookie = `${c}=; path=/; secure; samesite=lax; max-age=0`;
+  history.replaceState(null, '', location.pathname); lock('');
+}
 
-data = load('dernier', null);
-status(); render(); refresh();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(syncPush).catch(() => {});
+addEventListener('hashchange', () => {
+  if (location.hash === '#contenu' || !entered) return;
+  motion.turnPage(location.hash.slice(1) || 'une', () => { render(); scrollTo(0, 0); main.focus({ preventScroll: true }); });
+});
+// Toucher l'onglet déjà ouvert remonte en haut et cherche les nouveautés.
+document.getElementById('nav').addEventListener('click', (e) => {
+  const a = e.target.closest('a[aria-current]');
+  if (!a || a.hash !== (location.hash || '#une')) return;
+  e.preventDefault(); scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); refresh();
+});
+document.addEventListener('visibilitychange', () => { if (entered && !document.hidden && (!data || Date.now() - data.updatedAt > 60 * 6e4)) refresh(); });
+addEventListener('online', () => entered && refresh());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => entered && syncPush()).catch(() => {});
+
+let back = null, problem = '';
+try { back = await session.start(); } catch (e) { problem = authError(e); }
+if (back?.type === 'recovery') lock('', { mode: 'reset' });
+else if (back?.type === 'invite') lock('', { mode: 'invite', token: back.token });
+else if (back || (load('membre', false) && !problem)) open();
+else lock(problem);

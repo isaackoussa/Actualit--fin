@@ -1,5 +1,7 @@
 node_modules
+public/identity.js
 .netlify
 .env
 .DS_Store
 dist/
+.cache

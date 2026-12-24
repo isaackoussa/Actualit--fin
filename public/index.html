@@ -5,33 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Actualité Fin</title>
 <meta name="description" content="L'actualité financière de Côte d'Ivoire, d'Afrique de l'Ouest et du monde, avec ce qu'elle change ici et les montants en FCFA.">
-<meta name="theme-color" content="#f3b51f" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#2b1510" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0c3a3c" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c3a3c" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" href="fonts/schibsted.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
-<header class="top">
-  <a class="brand" href="#une">Actualité Fin</a>
+<header class="top" id="entete" hidden>
+  <a class="brand" href="#une"><img src="icons/icon.svg" width="34" height="34" alt="">Actualité Fin</a>
   <nav id="nav" aria-label="Rubriques">
-    <a href="#une">À la une</a>
-    <a href="#fil">Le fil</a>
-    <a href="#coups">Gros coups</a>
-    <a href="#fcfa">FCFA</a>
-    <a href="#gardes">Gardés</a>
+    <i class="mark" hidden></i>
+    <a href="#une"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="d" pathLength="1" d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2h-1"/><path class="d d2" pathLength="1" d="M7.5 9h6M7.5 12.5h6M7.5 16h3.5"/></svg><span>À la une</span></a>
+    <a href="#montages"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="s1" d="M12 3.5 20 8l-8 4.5L4 8z"/><path class="s2" d="m4 12 8 4.5 8-4.5"/><path class="s3" d="m4 16 8 4.5 8-4.5"/></svg><span>Montages</span></a>
+    <a href="#notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="d" pathLength="1" d="M4 17a8.5 8.5 0 1 1 16 0"/><path class="needle" d="m12 15 3.8-5"/><circle cx="12" cy="15" r="1.2"/></svg><span>Notations</span></a>
+    <a href="#fil"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="l1" d="M4 6.5h16"/><path class="l2" d="M4 12h16"/><path class="l3" d="M4 17.5h10"/></svg><span>Le fil</span></a>
+    <a href="#plus" class="only-small"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="g1" x="4.5" y="4.5" width="5.5" height="5.5" rx="1"/><rect class="g2" x="14" y="4.5" width="5.5" height="5.5" rx="1"/><rect class="g3" x="4.5" y="14" width="5.5" height="5.5" rx="1"/><rect class="g4" x="14" y="14" width="5.5" height="5.5" rx="1"/></svg><span>Plus</span></a>
+    <a href="#coups" class="only-wide">Gros montants</a>
+    <a href="#fcfa" class="only-wide">Convertir en FCFA</a>
+    <a href="#gardes" class="only-wide">Gardés</a>
+    <a href="#medias" class="only-wide">Médias lus</a>
+    <a href="#compte" class="only-wide">Mon compte</a>
   </nav>
   <a class="bell" href="#alertes">Alertes</a>
 </header>
+<div class="page">
 <p id="notice" class="notice" role="status" hidden></p>
 <main id="contenu" tabindex="-1"></main>
-<footer>
-  <p>Titres, extraits et citations viennent des médias cités et leur appartiennent. Les phrases entre guillemets sont celles de l'article. Le reste de l'explication décrit des mécanismes économiques généraux : ce n'est pas un conseil d'investissement.</p>
-  <h2><a href="#medias">Les médias lus</a></h2><ul id="sources"></ul>
+<footer id="pied" hidden>
+  <p>Titres, extraits, photos et citations viennent des médias cités et leur appartiennent. Montants, taux et durées sont lus automatiquement dans les articles : vérifie-les à la source avant de t’en servir. Ce n’est pas un conseil d’investissement.</p>
 </footer>
+</div>
 <noscript>Cette application a besoin de JavaScript.</noscript>
 <script type="module" src="app.js"></script>
 </body>

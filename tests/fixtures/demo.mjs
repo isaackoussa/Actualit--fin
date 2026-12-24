@@ -12,6 +12,10 @@ const N = [
   ['a', 14, "Un fabricant de puces prépare une introduction en bourse à 5 milliards de dollars", "L'opération serait la plus importante de l'année à New York."],
   ['c', 20, 'Nigeria : une fintech lève 40 millions de dollars', 'La levée de fonds doit financer son arrivée au Ghana.'],
   ['b', 26, 'Bénin : un prêt de 60 milliards de FCFA pour les routes', 'La BOAD accorde le financement sur quinze ans.'],
+  ['b', 8, 'Côte d’Ivoire : une banque boucle une titrisation de 45 milliards de FCFA', 'Le FCTC porte sur des crédits immobiliers, au taux de 7,25 % sur 7 ans. La banque arrangeuse a placé les parts auprès de huit investisseurs de la région.'],
+  ['b', 12, 'Sénégal : un prêt syndiqué de 120 milliards de FCFA pour une centrale solaire', 'Six banques participent. La durée est de 12 ans et le taux de 6,9 %.'],
+  ['b', 16, 'Notation : Bloomfield maintient la note A+ d’une compagnie d’assurance', 'L’agence garde une perspective stable et cite des fonds propres solides.'],
+  ['c', 22, 'Ghana : Fitch relève la note du pays à B-', 'La perspective est stable après la restructuration de la dette.'],
   ['a', 30, 'Le pétrole recule après la réunion des producteurs', 'Le baril de Brent perd du terrain.'],
   ['c', 50, 'Togo : les crédits aux PME progressent', 'Les banques prêtent davantage au commerce et moins au bâtiment.'],
 ];

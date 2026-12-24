@@ -102,7 +102,8 @@ test('briefing : cinq nouvelles variées, dont une du monde', async () => {
 });
 test('gros coups : seuil et conversion', async () => {
   const deals = (await demoSnapshot()).articles.filter((a) => a.deal);
-  assert.equal(deals.length, 5);
+  // Cinq opérations classiques, plus la titrisation et le prêt syndiqué de la démonstration.
+  assert.equal(deals.length, 7);
   assert.ok(deals.every((d) => d.amount.xof >= 5e9));
 });
 test('gros coups : une opération racontée par deux médias ne compte qu\'une fois', async () => {

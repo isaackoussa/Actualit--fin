@@ -7,6 +7,10 @@
     "node": ">=20"
   },
   "scripts": {
+    "build": "esbuild src/identity.js --bundle --minify --format=esm --target=es2022 --outfile=public/identity.js",
+    "predev": "npm run build --silent",
+    "predemo": "npm run build --silent",
+    "archive": "node scripts/backfill.mjs",
     "dev": "node scripts/dev.mjs",
     "demo": "DEMO=1 node scripts/dev.mjs",
     "sources": "node scripts/check-sources.mjs",
@@ -14,7 +18,9 @@
   },
   "dependencies": {
     "@netlify/blobs": "^10.0.0",
+    "@netlify/identity": "^2.0.1",
     "entities": "^6.0.0",
+    "esbuild": "^0.28.2",
     "fast-xml-parser": "^5.0.0",
     "web-push": "^4.0.0"
   }
