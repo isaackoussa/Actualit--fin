@@ -34,6 +34,7 @@ test('zones : Niger et Nigeria, Guinée-Bissau et Guinée équatoriale', () => {
   assert.equal(z('Guinée-Bissau : nouveau budget'), 'uemoa');
   assert.equal(z('Guinée équatoriale : la dette', 'afrique'), 'afrique');
   assert.equal(z("L’économie ivoirienne accélère"), 'ci');
+  assert.equal(z('RDC : une usine de cobalt', 'uemoa'), 'afrique');
   assert.equal(z('Wall Street termine en hausse'), 'monde');
 });
 test('un média généraliste ne passe que pour la finance', () => {
@@ -80,6 +81,12 @@ test('gros coups : seuil et conversion', async () => {
   const deals = (await demoSnapshot()).articles.filter((a) => a.deal);
   assert.equal(deals.length, 5);
   assert.ok(deals.every((d) => d.amount.xof >= 5e9));
+});
+test('gros coups : une opération racontée par deux médias ne compte qu\'une fois', async () => {
+  const xml = (t) => `<rss><channel><item><title>${t}</title><link>https://x.test/${t.length}</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
+  const fetchImpl = async (u) => new Response(xml(u.endsWith('a') ? "Sénégal : la BAD décaisse 300 millions d'euros" : "Sénégal : la BAD fait pleuvoir 300 millions d'euros sur l'énergie"));
+  const s = await refresh(null, { fetchImpl, sources: ['a', 'b'].map((id) => ({ id, name: id, zone: 'afrique', url: `https://x.test/${id}` })) });
+  assert.equal(s.articles.length, 2); assert.equal(s.articles.filter((a) => a.deal).length, 1); assert.equal(s.articles[0].impact.id, 'bailleur');
 });
 test('affichage des montants et des dates', () => {
   const n = (s) => s.replace(/[\u202f\u00a0]/g, ' ');
