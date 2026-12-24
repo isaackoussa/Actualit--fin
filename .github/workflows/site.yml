@@ -42,5 +42,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+      # GitHub met parfois quelques secondes à référencer le fichier envoyé.
+      - run: sleep 10
       - id: publier
         uses: actions/deploy-pages@v5
