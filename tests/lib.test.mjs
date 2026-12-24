@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { findAmounts, toXof, mainAmount } from '../lib/money.mjs';
+import { classify } from '../lib/classify.mjs';
+import { direction, findImpact } from '../lib/impact.mjs';
+import { parseFeed, plain, cleanUrl, decodeBody } from '../lib/feed.mjs';
+import { refresh, similar } from '../lib/snapshot.mjs';
+import { demoSnapshot } from './fixtures/demo.mjs';
+import { fcfa, inCurrency, ago, parseNumber } from '../public/format.js';
+
+test('montants : devises et unités courantes', () => {
+  const cases = [
+    ["rachat pour 12 milliards d'euros", 12e9, 'EUR'], ['lève 80 milliards de FCFA', 80e9, 'XOF'], ['110 milliards FCFA', 110e9, 'XOF'],
+    ['1 200 milliards de francs CFA', 1.2e12, 'XOF'], ['1,5 milliard de dollars', 1.5e9, 'USD'], ['85 M$ levés', 85e6, 'USD'],
+    ['2,5 Mds € de dette', 2.5e9, 'EUR'], ['500 millions $', 500e6, 'USD'], ['50 milliards F CFA', 50e9, 'XOF'],
+    ['en 2026 110 milliards de FCFA', 110e9, 'XOF'], ['1\u202f200 millions de nairas', 1.2e9, 'NGN'], ['3 milliards de dollars américains', 3e9, 'USD'],
+    ['mille 2 milliers de milliards de dollars', 2e12, 'USD'],
+  ];
+  for (const [t, value, cur] of cases) assert.deepEqual(findAmounts(t)[0], { value, cur }, t);
+});
+test('montants : rien à tort', () => {
+  for (const t of ['12 millions de tonnes', 'une hausse de 12 %', '3 milliards de dollars canadiens', '12 milliards de personnes', '40 millions de Ghanéens']) assert.deepEqual(findAmounts(t), [], t);
+  assert.deepEqual(mainAmount('Sans chiffre', "puis 4 millions d'euros"), { value: 4e6, cur: 'EUR' });
+});
+test('conversion : parité fixe, et rien sans taux connu', () => {
+  assert.equal(toXof(1, 'EUR'), 655.957);
+  assert.equal(Math.round(toXof(11, 'USD', { USD: 1.1 })), 6560);
+  assert.equal(toXof(1, 'USD', {}), null);
+});
+test('zones : Niger et Nigeria, Guinée-Bissau et Guinée équatoriale', () => {
+  const z = (title, zone = 'monde') => classify({ title, excerpt: '' }, { zone }).zone;
+  assert.equal(z('Niger : la banque agricole prête plus'), 'uemoa');
+  assert.equal(z('Nigeria : le naira recule'), 'ao');
+  assert.equal(z('Guinée-Bissau : nouveau budget'), 'uemoa');
+  assert.equal(z('Guinée équatoriale : la dette', 'afrique'), 'afrique');
+  assert.equal(z("L’économie ivoirienne accélère"), 'ci');
+  assert.equal(z('Wall Street termine en hausse'), 'monde');
+});
+test('un média généraliste ne passe que pour la finance', () => {
+  const g = { zone: 'ci', general: true };
+  assert.equal(classify({ title: 'Football : victoire des Éléphants', excerpt: '' }, g).relevant, false);
+  assert.equal(classify({ title: 'Une banque ouvre à Bouaké', excerpt: '' }, g).relevant, true);
+});
+test('sens : ambiguïté, négation et conditionnel ne donnent rien', () => {
+  assert.equal(direction('Le cacao recule'), 'down');
+  assert.equal(direction('Le pétrole grimpe'), 'up');
+  for (const t of ['La baisse du pétrole fait monter la bourse', 'La Fed ne baisse pas son taux', 'La BCE pourrait relever son taux', 'Vers une baisse des taux ?']) assert.equal(direction(t), null, t);
+});
+test('impact : la bonne règle', () => {
+  assert.equal(findImpact('La Fed abaisse ses taux', '').title, 'Un taux américain plus bas');
+  assert.equal(findImpact('La BCEAO maintient son taux directeur', '').id, 'bceao');
+  assert.equal(findImpact('La Fed nomme un porte-parole', ''), null);
+  assert.equal(findImpact('Une usine de cacao ouvre à San Pedro', ''), null);
+});
+test('flux : CDATA, entités, Atom, adresses dangereuses', () => {
+  const [a] = parseFeed('<rss><channel><item><title><![CDATA[L&rsquo;or &amp; le <b>FCFA</b>]]></title><link>https://x.test/a?utm_source=rss&amp;id=2</link><description>&lt;p&gt;Bon&amp;nbsp;jour&lt;/p&gt;</description></item><item><title>Piège</title><link>javascript:alert(1)</link></item></channel></rss>');
+  assert.equal(a.title, 'L’or & le FCFA'); assert.equal(a.url, 'https://x.test/a?id=2'); assert.equal(a.excerpt, 'Bon jour'); assert.equal(a.time, null);
+  assert.equal(parseFeed('<rss><channel><item><title>Piège</title><link>javascript:alert(1)</link></item></channel></rss>').length, 0);
+  const [b] = parseFeed('<feed><entry><title>Atom</title><link rel="self" href="https://x.test/s"/><link href="https://x.test/b"/><updated>2026-12-01T00:00:00Z</updated></entry></feed>');
+  assert.equal(b.url, 'https://x.test/b');
+  assert.throws(() => parseFeed('<html><body>Accès refusé</body></html>'));
+  assert.equal(plain('taux < 3 % et > 1 %'), 'taux < 3 % et > 1 %');
+  assert.equal(cleanUrl('ftp://x'), null);
+  assert.match(decodeBody(new Uint8Array(Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><t>é</t>', 'latin1')).buffer), /é/);
+});
+test('collecte : une panne garde les anciennes nouvelles et leur heure', async () => {
+  const now = Date.now(), first = await demoSnapshot(now);
+  const down = async () => { throw new Error('panne'); };
+  const next = await refresh(first, { now: now + 36e5, fetchImpl: down, sources: [{ id: 'a', name: 'A', url: 'https://x.test', zone: 'monde' }] });
+  assert.equal(next.articles.length, first.articles.length);
+  assert.equal(next.updatedAt, now); assert.equal(next.sources[0].ok, false); assert.deepEqual(next.rates, first.rates);
+});
+test('briefing : cinq nouvelles variées, dont une du monde', async () => {
+  const s = await demoSnapshot();
+  assert.equal(s.briefing.length, 5); assert.equal(new Set(s.briefing).size, 5);
+  assert.ok(s.briefing.some((u) => s.articles.find((a) => a.url === u).zone === 'monde'));
+  assert.ok(similar('La BCEAO maintient son taux directeur', 'BCEAO : le taux directeur est maintenu, maintient la banque'));
+});
+test('gros coups : seuil et conversion', async () => {
+  const deals = (await demoSnapshot()).articles.filter((a) => a.deal);
+  assert.equal(deals.length, 5);
+  assert.ok(deals.every((d) => d.amount.xof >= 5e9));
+});
+test('affichage des montants et des dates', () => {
+  const n = (s) => s.replace(/[\u202f\u00a0]/g, ' ');
+  assert.equal(n(fcfa(12e9 * 655.957)), '7 871 milliards de FCFA');
+  assert.equal(n(fcfa(999.999e6)), '1 milliard de FCFA');
+  assert.equal(n(fcfa(1500)), '1 500 FCFA');
+  assert.equal(n(inCurrency(1.5e9, 'USD')), '1,5 milliard de dollars');
+  assert.equal(ago(0, 90 * 6e4), 'il y a 1 h');
+  assert.equal(parseNumber('1 200,5'), 1200.5); assert.equal(parseNumber('abc'), null); assert.equal(parseNumber(''), null);
+});
