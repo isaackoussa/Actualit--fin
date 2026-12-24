@@ -1,5 +1,5 @@
 // Garde l'interface pour l'ouvrir hors connexion. Les nouvelles, elles, sont gardées par app.js.
-const CACHE = 'actualite-fin-3';
+const CACHE = 'actualite-fin-4';
 const SHELL = ['./', 'styles.css', 'app.js', 'format.js', 'countries.js', 'push.js', 'fonts/schibsted.woff2', 'fonts/source-sans.woff2', 'icons/icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('actualite-fin-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
