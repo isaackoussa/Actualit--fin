@@ -6,6 +6,8 @@ const THEMES = { 'gros-coup': 'Rachats et levées', assurance: 'Assurance', bour
 const SIGNS = { plus: 'Favorable', moins: 'Défavorable', suivre: 'À suivre' };
 const RATE_NAMES = { USD: 'Dollar américain', GBP: 'Livre sterling', CNY: 'Yuan chinois', NGN: 'Naira nigérian', GHS: 'Cedi ghanéen' };
 
+// Version sans serveur (GitHub Pages) : les nouvelles sont dans un fichier, et il n'y a pas de notifications.
+const STATIC = document.documentElement.hasAttribute('data-static');
 const main = document.getElementById('contenu');
 const notice = document.getElementById('notice');
 let data = null, failed = false;
@@ -24,8 +26,8 @@ function h(tag, props, ...kids) {
   return el;
 }
 const link = (a, text = a.title) => h('a', { href: /^https?:/.test(a.url) ? a.url : '#une', target: '_blank', rel: 'noopener' }, text);
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage plein ou bloqué */ } };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(`actu-${k}`)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(`actu-${k}`, JSON.stringify(v)); } catch { /* stockage plein ou bloqué */ } };
 
 // ---------- Articles gardés ----------
 let kept = load('gardes', []);
@@ -87,7 +89,7 @@ function story(a, withReminder, open) {
     h('div', { class: 'acts' },
       explained(a) && h('details', { open }, h('summary', {}, label(a)), h('div', { class: 'panel' }, a.impact && h('p', { class: 'ptitle' }, a.impact.title), explain(a))),
       link(a, `Lire sur ${a.source}`),
-      withReminder && reminder(a), keepButton(a)));
+      withReminder && !STATIC && reminder(a), keepButton(a)));
 }
 const dealsOf = () => data.articles.filter((a) => a.deal).sort((x, y) => y.amount.xof - x.amount.xof);
 function dealList(deals) {
@@ -204,6 +206,7 @@ const views = {
   },
 
   alertes() {
+    if (STATIC) return h('div', { class: 'wrap section' }, h('h1', {}, 'Alertes'), h('p', { class: 'lede' }, 'Les notifications ne sont pas disponibles sur cette version du site.'));
     const box = h('div', {});
     const paint = async () => {
       const state = push.support();
@@ -291,7 +294,7 @@ async function refresh(force) {
   if (force) { failed = false; if (!data) render(); }
   const hadData = Boolean(data), before = data?.updatedAt;
   try {
-    const res = await fetch('/api/news');
+    const res = await fetch(STATIC ? 'news.json' : '/api/news', STATIC ? { cache: 'no-cache' } : {});
     if (!res.ok) throw new Error(res.status);
     data = await res.json(); failed = false;
     if (!data.demo) save('dernier', data);
@@ -311,4 +314,4 @@ addEventListener('online', () => refresh());
 
 data = load('dernier', null);
 status(); render(); refresh();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(syncPush).catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(syncPush).catch(() => {});

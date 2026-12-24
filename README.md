@@ -12,7 +12,14 @@ L'actualité financière de Côte d'Ivoire, d'Afrique de l'Ouest et du monde. Po
 - **Gardés** : les articles mis de côté, lisibles hors connexion (titre et extrait), avec « Me le rappeler ».
 - **Alertes** : briefing quotidien à l'heure choisie, très gros coups, thèmes et mots suivis.
 
-## Mise en ligne sur Netlify
+## Mise en ligne sur GitHub Pages (gratuit, sans notifications)
+
+1. Dans ce dépôt : **Settings → Pages → Source → GitHub Actions**.
+2. **Actions → Actualités → Run workflow** pour la première publication.
+
+Ensuite `.github/workflows/site.yml` relit les médias environ toutes les 30 minutes et republie le site. GitHub arrête ce robot après 60 jours sans activité dans le dépôt : il se réactive dans l'onglet Actions.
+
+## Mise en ligne sur Netlify (avec notifications)
 
 1. Netlify → **Add new project → Import an existing project → GitHub**, choisir ce dépôt.
 2. Garder les réglages proposés (ils viennent de `netlify.toml`) et déployer.
@@ -29,6 +36,7 @@ npm run demo      # nouvelles inventées, sans réseau
 npm run dev       # vrais flux
 npm run sources   # teste chaque source
 npm test
+npm run build     # version sans serveur, dans dist/
 ```
 
 ## Fichiers

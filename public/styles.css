@@ -1,5 +1,5 @@
-@font-face{font-family:Schibsted;src:url(/fonts/schibsted.woff2) format("woff2");font-weight:400 900;font-display:swap}
-@font-face{font-family:SourceSans;src:url(/fonts/source-sans.woff2) format("woff2");font-weight:200 900;font-display:swap}
+@font-face{font-family:Schibsted;src:url(fonts/schibsted.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:SourceSans;src:url(fonts/source-sans.woff2) format("woff2");font-weight:200 900;font-display:swap}
 /* Couleurs de la cabosse mûre : écorce jaune, fève brune, rouge brique. */
 :root{
   color-scheme:light dark;
@@ -111,3 +111,5 @@ button:disabled{opacity:.55;cursor:wait}.panel [role=status]:not(:empty){margin-
   .cols{grid-template-columns:7fr 4fr;gap:64px}
   .filters{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+[data-static] .bell{display:none}
