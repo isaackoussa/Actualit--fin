@@ -111,5 +111,3 @@ button:disabled{opacity:.55;cursor:wait}.panel [role=status]:not(:empty){margin-
   .cols{grid-template-columns:7fr 4fr;gap:64px}
   .filters{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
-
-[data-static] .bell{display:none}
