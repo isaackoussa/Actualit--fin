@@ -5,7 +5,8 @@ L'actualité financière de Côte d'Ivoire, d'Afrique de l'Ouest et du monde. Po
 ## Rubriques
 
 - **À la une** : cinq nouvelles choisies chaque jour, l'Afrique de l'Ouest d'abord.
-- **Le fil** : dix jours d'articles, filtrés par zone, thème ou mot.
+- **Le fil** : dix jours d'articles, filtrés par zone, pays, thème, média ou mot.
+- **Médias** : la liste des médias lus, leur apport et leur dernier article.
 - **Gros coups** : les opérations de plus de 5 milliards de FCFA, classées par taille.
 - **FCFA** : convertisseur et taux du jour.
 - **Gardés** : les articles mis de côté, lisibles hors connexion (titre et extrait), avec « Me le rappeler ».
@@ -32,7 +33,7 @@ npm test
 
 ## Fichiers
 
-- `lib/sources.mjs` : les flux lus. **Ajouter une source = ajouter une ligne.**
+- `lib/sources.mjs` : les flux lus. **Ajouter un média = ajouter une entrée.**
 - `lib/feed.mjs` : lecture des flux RSS et Atom
 - `lib/classify.mjs` : zones et thèmes, par mots-clés
 - `lib/money.mjs` : montants repérés et convertis

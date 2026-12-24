@@ -4,7 +4,8 @@ import { findAmounts, toXof, mainAmount } from '../lib/money.mjs';
 import { classify } from '../lib/classify.mjs';
 import { direction, findImpact, RULES, quotes } from '../lib/impact.mjs';
 import { WHY } from '../lib/why.mjs';
-import { parseFeed, plain, cleanUrl, decodeBody } from '../lib/feed.mjs';
+import { inZone } from '../public/countries.js';
+import { fetchSource, parseFeed, plain, cleanUrl, decodeBody } from '../lib/feed.mjs';
 import { refresh, similar } from '../lib/snapshot.mjs';
 import { demoSnapshot } from './fixtures/demo.mjs';
 import { fcfa, inCurrency, ago, parseNumber } from '../public/format.js';
@@ -82,9 +83,15 @@ test('flux : CDATA, entités, Atom, adresses dangereuses', () => {
 test('collecte : une panne garde les anciennes nouvelles et leur heure', async () => {
   const now = Date.now(), first = await demoSnapshot(now);
   const down = async () => { throw new Error('panne'); };
-  const next = await refresh(first, { now: now + 36e5, fetchImpl: down, sources: [{ id: 'a', name: 'A', url: 'https://x.test', zone: 'monde' }] });
+  const next = await refresh(first, { now: now + 36e5, fetchImpl: down, sources: [{ id: 'a', name: 'A', urls: ['https://x.test'], zone: 'monde' }] });
   assert.equal(next.articles.length, first.articles.length);
   assert.equal(next.updatedAt, now); assert.equal(next.sources[0].ok, false); assert.deepEqual(next.rates, first.rates);
+});
+test('un média à plusieurs flux : un en panne ne bloque pas, les doublons sautent', async () => {
+  const xml = '<rss><channel><item><title>A</title><link>https://x.test/a</link></item></channel></rss>';
+  const get = async (u) => { if (u.endsWith('ko')) throw new Error('panne'); return new Response(xml); };
+  assert.equal((await fetchSource({ urls: ['https://x.test/ko', 'https://x.test/1', 'https://x.test/2'] }, get)).length, 1);
+  await assert.rejects(fetchSource({ urls: ['https://x.test/ko'] }, get));
 });
 test('briefing : cinq nouvelles variées, dont une du monde', async () => {
   const s = await demoSnapshot();
@@ -101,7 +108,7 @@ test('gros coups : seuil et conversion', async () => {
 test('gros coups : une opération racontée par deux médias ne compte qu\'une fois', async () => {
   const xml = (t) => `<rss><channel><item><title>${t}</title><link>https://x.test/${t.length}</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
   const fetchImpl = async (u) => new Response(xml(u.endsWith('a') ? "Sénégal : la BAD décaisse 300 millions d'euros" : "Sénégal : la BAD fait pleuvoir 300 millions d'euros sur l'énergie"));
-  const s = await refresh(null, { fetchImpl, sources: ['a', 'b'].map((id) => ({ id, name: id, zone: 'afrique', url: `https://x.test/${id}` })) });
+  const s = await refresh(null, { fetchImpl, sources: ['a', 'b'].map((id) => ({ id, name: id, zone: 'afrique', urls: [`https://x.test/${id}`] })) });
   assert.equal(s.articles.length, 2); assert.equal(s.articles.filter((a) => a.deal).length, 1); assert.equal(s.articles[0].impact.id, 'bailleur');
 });
 test('affichage des montants et des dates', () => {
@@ -112,4 +119,20 @@ test('affichage des montants et des dates', () => {
   assert.equal(n(inCurrency(1.5e9, 'USD')), '1,5 milliard de dollars');
   assert.equal(ago(0, 90 * 6e4), 'il y a 1 h');
   assert.equal(parseNumber('1 200,5'), 1200.5); assert.equal(parseNumber('abc'), null); assert.equal(parseNumber(''), null);
+});
+
+test('pays : le titre prime, puis le flux, et les zones s’emboîtent', () => {
+  const src = { zone: 'afrique', general: true };
+  assert.deepEqual(classify({ title: 'Le Mali lève 22 milliards sur le marché', excerpt: '' }, src).countries, ['ml']);
+  const fromFeed = classify({ title: 'Le budget 2027 adopté', excerpt: '', country: 'gw' }, src);
+  assert.deepEqual([fromFeed.countries, fromFeed.zone], [['gw'], 'uemoa']);
+  assert.equal(classify({ title: 'Une fusillade fait deux morts', excerpt: 'Selon la banque', country: 'ng' }, src).relevant, false);
+  assert.deepEqual(classify({ title: 'Congo-Kinshasa: la dette recule', excerpt: '' }, src).countries, ['cd']);
+  assert.deepEqual(classify({ title: 'Guinée équatoriale : accord avec le FMI', excerpt: '' }, src).countries, ['gq']);
+  assert.deepEqual(classify({ title: 'Nigeria : la dette monte', excerpt: 'Le Niger aussi' }, src).countries, ['ng']);
+  assert.ok(inZone('ci', 'uemoa') && inZone('uemoa', 'afrique') && !inZone('afrique', 'uemoa') && !inZone('monde', 'afrique'));
+});
+test('BCEAO : le nom de la personne qui met en ligne ne passe pas dans l’extrait', () => {
+  const [a] = parseFeed('<rss><channel><item><title>Avis n°1</title><link>https://x.test/1</link><description>Avis n°1 webmestre Fri, 08/21/2026 - 13:14 La Banque Centrale informe.</description></item></channel></rss>');
+  assert.equal(a.excerpt, 'La Banque Centrale informe.');
 });

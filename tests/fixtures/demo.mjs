@@ -16,7 +16,7 @@ const N = [
   ['c', 50, 'Togo : les crédits aux PME progressent', 'Les banques prêtent davantage au commerce et moins au bâtiment.'],
 ];
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-const SOURCES = [{ id: 'a', name: 'Exemple Monde', zone: 'monde' }, { id: 'b', name: 'Exemple Marchés', zone: 'uemoa' }, { id: 'c', name: 'Exemple Afrique', zone: 'afrique' }].map((s) => ({ ...s, url: `https://exemple.test/${s.id}` }));
+const SOURCES = [{ id: 'a', name: 'Exemple Monde', zone: 'monde' }, { id: 'b', name: 'Exemple Marchés', zone: 'uemoa' }, { id: 'c', name: 'Exemple Afrique', zone: 'afrique' }].map((s) => ({ ...s, site: 'https://exemple.test', about: 'Média inventé pour la démonstration.', urls: [`https://exemple.test/${s.id}`] }));
 
 export async function demoSnapshot(now = Date.now()) {
   const eur = { USD: 1.1, GBP: 0.86, CNY: 7.8, NGN: 1650, GHS: 12.5 };

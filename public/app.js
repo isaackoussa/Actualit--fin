@@ -1,7 +1,7 @@
 import { PEG, fcfa, inCurrency, exact, ago, day, fold, parseNumber } from './format.js';
+import { ZONES, REGIONS, COUNTRIES, inZone } from './countries.js';
 import * as push from './push.js';
 
-const ZONES = { ci: "Côte d'Ivoire", uemoa: 'UEMOA', ao: "Afrique de l'Ouest", afrique: 'Afrique', monde: 'Monde' };
 const THEMES = { 'gros-coup': 'Rachats et levées', assurance: 'Assurance', bourse: 'Bourse', dette: 'Dette et obligations', monnaie: 'Monnaie et taux', banque: 'Banque et crédit', matieres: 'Matières premières', entreprises: 'Entreprises et économie' };
 const SIGNS = { plus: 'Favorable', moins: 'Défavorable', suivre: 'À suivre' };
 const RATE_NAMES = { USD: 'Dollar américain', GBP: 'Livre sterling', CNY: 'Yuan chinois', NGN: 'Naira nigérian', GHS: 'Cedi ghanéen' };
@@ -9,7 +9,8 @@ const RATE_NAMES = { USD: 'Dollar américain', GBP: 'Livre sterling', CNY: 'Yuan
 const main = document.getElementById('contenu');
 const notice = document.getElementById('notice');
 let data = null, failed = false;
-let filters = { zone: '', theme: '', q: '', shown: 30 };
+const noFilter = () => ({ zone: '', country: '', theme: '', media: '', q: '', shown: 30 });
+let filters = noFilter();
 
 // ---------- Outils ----------
 function h(tag, props, ...kids) {
@@ -43,7 +44,9 @@ function keepButton(a) {
 }
 
 // ---------- Morceaux ----------
-const meta = (a) => h('p', { class: 'meta' }, `${ZONES[a.zone]}, ${a.source}, ${ago(a.time)}`);
+const NAMES = Object.fromEntries(COUNTRIES);
+const place = (a) => (a.countries?.length ? a.countries.slice(0, 2).map((c) => NAMES[c]).join(' et ') : a.zone === 'afrique' ? 'Afrique' : ZONES[a.zone]);
+const meta = (a) => h('p', { class: 'meta' }, `${place(a)}, ${a.source}, ${ago(a.time)}`);
 const amount = (a) => a.amount && h('p', { class: 'amount' }, fcfa(a.amount.xof), a.amount.cur !== 'XOF' && h('small', {}, ` pour ${inCurrency(a.amount.value, a.amount.cur)}`));
 const effects = (list) => h('ul', {}, list.map((e) => h('li', {}, h('span', { class: `sign ${e.sign}` }, SIGNS[e.sign]), h('p', {}, h('b', {}, e.who), ' : ', e.why))));
 
@@ -91,7 +94,7 @@ function dealList(deals) {
   const max = deals[0]?.amount.xof;
   return h('ol', {}, deals.map((a) => h('li', { class: 'deal' }, h('p', { class: 'big' }, fcfa(a.amount.xof)),
     h('div', { class: 'bar', 'aria-hidden': 'true' }, Object.assign(h('i'), { style: `width:${(a.amount.xof / max) * 100}%` })),
-    link(a), h('p', { class: 'meta' }, `${a.amount.cur !== 'XOF' ? inCurrency(a.amount.value, a.amount.cur) + ', ' : ''}${ZONES[a.zone]}, ${a.source}, ${ago(a.time)}`))));
+    link(a), h('p', { class: 'meta' }, `${a.amount.cur !== 'XOF' ? inCurrency(a.amount.value, a.amount.cur) + ', ' : ''}${place(a)}, ${a.source}, ${ago(a.time)}`))));
 }
 const empty = (title, text, btn) => h('div', { class: 'empty' }, h('h2', {}, title), h('p', {}, text), btn);
 
@@ -109,7 +112,7 @@ const views = {
           h('div', {}, meta(top), h('h1', {}, link(top)), top.excerpt && !repeats(top) && h('p', { class: 'excerpt' }, top.excerpt), amount(top), h('div', { class: 'acts' }, link(top, `Lire sur ${top.source}`), keepButton(top))),
           explained(top) && h('div', { class: 'lead-why' }, h('h2', {}, label(top)), explain(top)))),
       h('div', { class: 'wrap section cols' },
-        h('section', {}, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a, false, true)), h('a', { class: 'more', href: '#fil' }, `Lire tout le fil (${data.articles.length})`)),
+        h('section', {}, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a, false, true)), h('div', { class: 'acts' }, h('a', { href: '#fil' }, `Lire tout le fil (${data.articles.length})`), h('a', { href: '#medias' }, 'Voir les médias'))),
         h('section', {}, h('h2', {}, 'Gros coups, en FCFA'), deals.length ? [dealList(deals), h('a', { class: 'more', href: '#coups' }, 'Voir le classement')] : h('p', { class: 'lede' }, "Aucune opération chiffrée au-dessus de 5 milliards de FCFA ces dix derniers jours."))),
     ];
   },
@@ -118,23 +121,44 @@ const views = {
     const list = h('div', { 'aria-live': 'polite' });
     const draw = () => {
       const q = fold(filters.q.trim());
-      const found = data.articles.filter((a) => (!filters.zone || a.zone === filters.zone) && (!filters.theme || a.themes.includes(filters.theme)) && (!q || fold(`${a.title} ${a.excerpt} ${a.source}`).includes(q)));
-      if (!found.length) return list.replaceChildren(empty('Rien avec ces filtres', 'Essaie une autre zone, un autre thème ou un mot plus court.', h('button', { class: 'btn', type: 'button', onclick: () => { filters = { zone: '', theme: '', q: '', shown: 30 }; render(); } }, 'Effacer les filtres')));
+      const found = data.articles.filter((a) => inZone(a.zone, filters.zone) && (!filters.country || a.countries?.includes(filters.country)) && (!filters.theme || a.themes.includes(filters.theme)) && (!filters.media || a.source === filters.media) && (!q || fold(`${a.title} ${a.excerpt} ${a.source}`).includes(q)));
+      if (!found.length) return list.replaceChildren(empty('Rien avec ces filtres', 'Essaie un autre pays, un autre thème ou un mot plus court.', h('button', { class: 'btn', type: 'button', onclick: () => { filters = noFilter(); render(); } }, 'Effacer les filtres')));
       list.replaceChildren(...found.slice(0, filters.shown).map((a) => story(a)),
         ...(found.length > filters.shown ? [h('button', { class: 'btn', type: 'button', style: 'margin-top:20px', onclick: () => { filters.shown += 30; draw(); } }, 'Afficher 30 articles de plus')] : []));
     };
     const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Zone' }, [['', 'Toutes'], ...Object.entries(ZONES)].map(([id, name]) => h('button', { type: 'button', 'aria-pressed': String(filters.zone === id), onclick: (e) => {
-      filters.zone = id; filters.shown = 30;
+      filters.zone = id; filters.shown = 30; filters.country = country.value = '';
       for (const b of chips.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
       draw();
     } }, name)));
+    const press = () => { for (const b of chips.children) b.setAttribute('aria-pressed', String(b === chips.children[0])); chips.scrollLeft = 0; };
+    const total = (code) => data.articles.filter((a) => a.countries?.includes(code)).length;
+    // Les huit pays de l'UMOA restent toujours visibles, les autres seulement s'ils ont des nouvelles.
+    const country = h('select', { id: 'pays', onchange: (e) => { filters.country = e.target.value; filters.zone = ''; filters.shown = 30; press(); draw(); } }, h('option', { value: '' }, 'Tous les pays'),
+      Object.entries(REGIONS).map(([id, name]) => {
+        const options = COUNTRIES.filter(([code, , region]) => region === id && (id === 'umoa' || code === filters.country || total(code))).map(([code, n]) => h('option', { value: code }, `${n} (${total(code)})`));
+        return options.length && h('optgroup', { label: name }, options);
+      }));
+    country.value = filters.country;
     const theme = h('select', { id: 'theme', onchange: (e) => { filters.theme = e.target.value; filters.shown = 30; draw(); } }, h('option', { value: '' }, 'Tous les thèmes'), Object.entries(THEMES).map(([id, n]) => h('option', { value: id }, n)));
     theme.value = filters.theme;
+    const media = h('select', { id: 'media', onchange: (e) => { filters.media = e.target.value; filters.shown = 30; draw(); } }, h('option', { value: '' }, 'Tous les médias'), [...new Set([...data.sources.map((s) => s.name), filters.media])].filter(Boolean).map((n) => h('option', { value: n }, n)));
+    media.value = filters.media;
     const q = h('input', { id: 'q', type: 'search', placeholder: 'Ex. eurobond', oninput: (e) => { filters.q = e.target.value; filters.shown = 30; draw(); } });
     q.value = filters.q;
     draw();
-    return h('div', { class: 'wrap section' }, h('h1', {}, 'Le fil'), h('p', { class: 'lede' }, 'Les dix derniers jours, du plus récent au plus ancien.'),
-      h('div', { class: 'tools' }, chips, h('div', { class: 'filters' }, h('label', { class: 'field' }, 'Thème', theme), h('label', { class: 'field' }, 'Mot cherché', q))), list);
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Le fil'), h('p', { class: 'lede' }, 'Les dix derniers jours, du plus récent au plus ancien. Trois mois pour la BCEAO et la BRVM, qui publient moins.'),
+      h('div', { class: 'tools' }, chips, h('div', { class: 'filters' }, h('label', { class: 'field' }, 'Pays', country), h('label', { class: 'field' }, 'Thème', theme), h('label', { class: 'field' }, 'Média', media), h('label', { class: 'field' }, 'Mot cherché', q))), list);
+  },
+
+  medias() {
+    const row = (s) => {
+      const last = data.articles.find((a) => a.source === s.name);
+      return h('li', { class: 'media' }, h('div', {}, h('h2', {}, s.name), h('p', {}, s.about)),
+        h('div', {}, last ? [h('p', { class: 'meta' }, `${s.ok ? '' : 'Ne répond pas en ce moment. '}Dernier article, ${ago(last.time)}`), link(last)] : h('p', { class: 'meta' }, s.ok ? 'Rien de récent sur la finance.' : 'Ne répond pas en ce moment.')),
+        h('div', { class: 'acts' }, last && h('a', { href: '#fil', onclick: () => { filters = { ...noFilter(), media: s.name }; } }, `Voir ses articles (${data.articles.filter((a) => a.source === s.name).length})`), ext(s.site, 'Ouvrir le site')));
+    };
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Les médias'), h('p', { class: 'lede' }, `${data.sources.length} médias lus toutes les 30 minutes. L’app reprend le titre, un court extrait et le lien. Certains articles sont réservés aux abonnés du média.`), h('ul', {}, data.sources.map(row)));
   },
 
   coups() {
