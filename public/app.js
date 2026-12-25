@@ -6,6 +6,13 @@ import * as session from './identity.js';
 import * as motion from './motion.js';
 import { gate, explain as authError } from './gate.js';
 
+// Sur téléphone c'est .page qui défile, sur ordinateur c'est la fenêtre.
+const pane = document.querySelector('.page');
+const scrolled = () => Math.max(scrollY, pane.scrollTop);
+const toTop = (behavior = 'instant') => { for (const el of [window, pane]) el.scrollTo({ top: 0, behavior }); };
+// iOS peut laisser l'écran décalé une fois le clavier refermé.
+addEventListener('focusout', () => setTimeout(() => { if (matchMedia('(max-width: 999px)').matches && !document.body.classList.contains('locked') && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) window.scrollTo(0, 0); }, 100));
+
 const THEMES = { 'gros-coup': 'Rachats et levées', assurance: 'Assurance', bourse: 'Bourse', dette: 'Dette et obligations', monnaie: 'Monnaie et taux', banque: 'Banque et crédit', matieres: 'Matières premières', entreprises: 'Entreprises et économie' };
 const SIGNS = { plus: 'Favorable', moins: 'Défavorable', suivre: 'À suivre' };
 const RATE_NAMES = { USD: 'Dollar américain', GBP: 'Livre sterling', CNY: 'Yuan chinois', NGN: 'Naira nigérian', GHS: 'Cedi ghanéen' };
@@ -383,7 +390,7 @@ async function api(path) {
 async function loadDeals() {
   try { deals = await api('/api/archive'); dealsFailed = false; save('dossiers', deals); } catch { deals ??= load('dossiers', null); dealsFailed = !deals; }
   const id = location.hash.slice(1);
-  if (entered && (ARCHIVE.includes(id) || ((id === '' || id === 'une') && scrollY < 200 && !main.querySelector('details[open]')))) render();
+  if (entered && (ARCHIVE.includes(id) || ((id === '' || id === 'une') && scrolled() < 200 && !main.querySelector('details[open]')))) render();
 }
 async function loadMonth(m) { months.set(m, (await api(`/api/archive?mois=${m}`)).articles); }
 
@@ -396,7 +403,7 @@ async function refresh(force) {
   } catch { if (!entered) return; failed = true; }
   status();
   // Pendant une saisie ou une lecture, on ne redessine pas l'écran sous les doigts.
-  const busy = hadData && (/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) || scrollY > 200 || ['#alertes', '#compte'].includes(location.hash) || (location.hash.length > 1 && location.hash !== '#une' && main.querySelector('details[open]')));
+  const busy = hadData && (/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) || scrolled() > 200 || ['#alertes', '#compte'].includes(location.hash) || (location.hash.length > 1 && location.hash !== '#une' && main.querySelector('details[open]')));
   if (force || !hadData || (data?.updatedAt !== before && !busy)) render();
 }
 
@@ -414,7 +421,7 @@ function open() {
   data = load('dernier', null); deals = load('dossiers', null);
   if (/_token=|^#error/.test(location.hash)) history.replaceState(null, '', location.pathname);
   motion.landed(location.hash.slice(1) || 'une');
-  status(); render(); scrollTo(0, 0); refresh(); loadDeals();
+  status(); render(); toTop(); refresh(); loadDeals();
 }
 async function quit() {
   // On coupe aussi les notifications de cet appareil.
@@ -427,13 +434,13 @@ async function quit() {
 
 addEventListener('hashchange', () => {
   if (location.hash === '#contenu' || !entered) return;
-  motion.turnPage(location.hash.slice(1) || 'une', () => { render(); scrollTo(0, 0); main.focus({ preventScroll: true }); });
+  motion.turnPage(location.hash.slice(1) || 'une', () => { render(); toTop(); main.focus({ preventScroll: true }); });
 });
 // Toucher l'onglet déjà ouvert remonte en haut et cherche les nouveautés.
 document.getElementById('nav').addEventListener('click', (e) => {
   const a = e.target.closest('a[aria-current]');
   if (!a || a.hash !== (location.hash || '#une')) return;
-  e.preventDefault(); scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); refresh();
+  e.preventDefault(); toTop(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'); refresh();
 });
 document.addEventListener('visibilitychange', () => { if (entered && !document.hidden && (!data || Date.now() - data.updatedAt > 60 * 6e4)) refresh(); });
 addEventListener('online', () => entered && refresh());

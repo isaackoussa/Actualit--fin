@@ -13,7 +13,7 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html{scroll-padding-top:20px;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 SourceSans,"Segoe UI",sans-serif;overflow-x:clip;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 SourceSans,"Segoe UI",sans-serif;overflow-x:clip}
 h1,h2,h3,h4,p,ul,ol,dl,dd{margin:0}ul,ol{padding:0;list-style:none}
 h1,h2,h3,h4{font-family:var(--head);line-height:1.15;letter-spacing:-.015em;text-wrap:balance;overflow-wrap:break-word}
 h1{font-size:clamp(32px,4.4vw,44px);font-weight:750}h2{font-size:24px;font-weight:700}h3{font-size:19px;font-weight:620;line-height:1.28;letter-spacing:-.008em}h4{font-size:16px;font-weight:700}
@@ -28,7 +28,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}
 /* Navigation : barre basse sur téléphone, colonne à gauche sur grand écran. */
 .top{position:relative;z-index:4;background:var(--deep);color:var(--on-deep);display:flex;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) var(--gut) 10px}
 .brand{display:flex;align-items:center;gap:10px;font:750 20px/44px var(--head);letter-spacing:-.02em;color:inherit;text-decoration:none}.brand img{border-radius:8px}
-nav{position:fixed;z-index:5;inset:auto 0 0;display:flex;background:var(--deep);padding-bottom:env(safe-area-inset-bottom)}
+nav{position:absolute;z-index:5;inset:auto 0 0;display:flex;background:var(--deep);padding-bottom:env(safe-area-inset-bottom)}
 nav a{position:relative;flex:1 1 0;display:grid;place-items:center;align-content:center;gap:4px;min-height:66px;font-size:14px;font-weight:600;color:var(--on-deep-2);text-decoration:none;white-space:nowrap}
 nav a[aria-current]{color:var(--sun)}nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;transition:color .2s}
 nav a[aria-current] svg{color:var(--on-sun)}.mark{position:absolute;left:0;top:0;width:54px;height:30px;border-radius:15px;background:var(--sun)}
@@ -125,6 +125,13 @@ button:disabled{opacity:.55;cursor:wait}.panel [role=status]:not(:empty){margin-
 .sk{background:var(--soft);height:20px;margin-block:12px}
 footer{border-top:1px solid var(--line);padding-block:20px 28px;color:var(--ink-2);font-size:15px}footer p{max-width:75ch}
 
+/* Téléphone : seul .page défile. La barre du bas n'est pas « fixed », car iOS peut la laisser au milieu de l'écran. */
+@media(max-width:999px){
+  body:not(.locked){position:relative;box-sizing:border-box;height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  body:not(.locked) .top{position:static;flex:none}
+  body:not(.locked) .page{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;scroll-padding-top:20px}
+}
+
 /* L'entrée */
 .locked{padding-bottom:0;background:var(--surface)}
 .gate{display:grid;min-height:100dvh;grid-template-rows:auto 1fr}
@@ -180,16 +187,14 @@ footer{border-top:1px solid var(--line);padding-block:20px 28px;color:var(--ink-
   .play .g1,.play .g2,.play .g3,.play .g4{animation:pop .2s ease-out both}.play .g2{animation-delay:.05s}.play .g4{animation-delay:.1s}.play .g3{animation-delay:.15s}
   .g1,.g2,.g3,.g4{transform-box:fill-box;transform-origin:center}
   /* La page glisse du côté de l'onglet choisi ; les barres de navigation ne bougent pas. */
-  body:not(.locked) main{view-transition-name:page}body:not(.locked) .top{view-transition-name:entete}
-  ::view-transition-group(entete),::view-transition-group(onglets){z-index:2}
+  body:not(.locked) .page{view-transition-name:page}
   ::view-transition-old(root),::view-transition-new(root){animation:none}
-  ::view-transition-old(entete),::view-transition-old(onglets){display:none}::view-transition-new(entete),::view-transition-new(onglets){animation:none}
+  ::view-transition-old(root){display:none}
   ::view-transition-group(page){animation-duration:.24s}
   ::view-transition-old(page){animation:leave .1s ease-in both}::view-transition-new(page){animation:arrive .24s cubic-bezier(.3,0,.1,1) both .04s}
   ::view-transition-old(page),::view-transition-new(page){height:auto;overflow:clip}
   [data-way=back]::view-transition-new(page){animation-name:arrive-back}
 }
-@media(prefers-reduced-motion:no-preference) and (max-width:999px){body:not(.locked) nav{view-transition-name:onglets}}
 @keyframes open{from{opacity:0;transform:translateY(-6px)}}
 @keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes drop{from{opacity:0;transform:translateY(-6px)}}
