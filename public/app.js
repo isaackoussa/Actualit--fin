@@ -1,6 +1,7 @@
 import { PEG, fcfa, inCurrency, exact, ago, day, fold, parseNumber } from './format.js';
 import { ZONES, REGIONS, COUNTRIES, inZone } from './countries.js';
 import { KINDS } from './kinds.js';
+import { essential } from './tri.js';
 import * as push from './push.js';
 import * as session from './identity.js';
 import * as motion from './motion.js';
@@ -22,7 +23,7 @@ const notice = document.getElementById('notice');
 let data = null, failed = false, entered = false;
 let deals = null, dealsFailed = false; // financements et notations, chargés à part
 const months = new Map(); // archives du fil, par mois
-const noFilter = () => ({ zone: '', country: '', theme: '', media: '', q: '', month: '', shown: 30 });
+const noFilter = () => ({ zone: '', country: '', theme: '', media: '', q: '', month: '', shown: 30, all: false });
 let filters = noFilter();
 let dealView = { kind: 'montages', zone: '', q: '', sort: 'date', shown: 25 };
 let noteView = { agency: '', shown: 30 };
@@ -149,7 +150,7 @@ const views = {
           h('article', { class: 'lead' }, photo(top, 'cover'), meta(top), h('h1', {}, link(top)), top.excerpt && !repeats(top) && h('p', { class: 'excerpt' }, top.excerpt), amount(top),
             explained(top) && h('div', { class: 'panel' }, h('h2', {}, label(top)), explain(top)),
             h('div', { class: 'acts' }, link(top, `Lire sur ${top.source}`), keepButton(top))),
-          h('section', { class: 'after' }, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a)), h('a', { class: 'more', href: '#fil' }, `Lire tout le fil (${data.articles.length} articles)`))),
+          h('section', { class: 'after' }, h('h2', {}, 'À retenir aussi'), rest.map((a) => story(a)), h('a', { class: 'more', href: '#fil' }, `Lire le fil (${essential(data.articles).length} nouvelles importantes)`))),
         h('div', { class: 'aside' },
           h('section', {}, h('h2', {}, 'Derniers montages'), recent.length ? [h('ul', { class: 'mini' }, recent.map((a) => h('li', {}, h('p', { class: 'kind' }, KINDS[a.fin.kind].name), h('b', { class: 'num' }, fcfa(a.amount.xof)), link(a), h('p', { class: 'meta' }, [termText(a.fin), a.source, ago(a.time)].filter(Boolean).join(', '))))), h('a', { class: 'more', href: '#montages' }, 'Voir tous les montages')] : h('p', { class: 'lede' }, 'Aucun montage chiffré ces derniers jours.')),
           notes.length > 0 && h('section', {}, h('h2', {}, 'Dernières notations'), h('ul', { class: 'mini notes' }, notes.map((a) => h('li', {}, h('b', { class: 'num' }, a.rating.grades[0]), h('div', {}, link(a), h('p', { class: 'meta' }, `${a.rating.agency}, ${ago(a.time)}`))))), h('a', { class: 'more', href: '#notes' }, 'Voir toutes les notations')))));
@@ -203,12 +204,15 @@ const views = {
   },
 
   fil() {
-    const list = h('div', { 'aria-live': 'polite' });
+    const list = h('div', { 'aria-live': 'polite' }), sort = h('div', { class: 'chips', role: 'group', 'aria-label': 'Tri' });
     const draw = () => {
       const q = fold(filters.q.trim());
       const pool = filters.month ? months.get(filters.month) : data.articles;
       if (!pool) { list.replaceChildren(...skeleton('Chargement du mois')); loadMonth(filters.month).then(draw, () => list.replaceChildren(empty('Ce mois ne charge pas', 'Vérifie ta connexion, puis réessaie.', h('button', { class: 'btn', type: 'button', onclick: draw }, 'Réessayer')))); return; }
-      const found = pool.filter((a) => inZone(a.zone, filters.zone) && (!filters.country || a.countries?.includes(filters.country)) && (!filters.theme || a.themes.includes(filters.theme)) && (!filters.media || a.source === filters.media) && (!q || fold(`${a.title} ${a.excerpt} ${a.source}`).includes(q)));
+      const pass = (a) => inZone(a.zone, filters.zone) && (!filters.country || a.countries?.includes(filters.country)) && (!filters.theme || a.themes.includes(filters.theme)) && (!filters.media || a.source === filters.media) && (!q || fold(`${a.title} ${a.excerpt} ${a.source}`).includes(q));
+      const every = pool.filter(pass), best = essential(pool).filter(pass), found = filters.all ? every : best;
+      sort.replaceChildren(...[[false, 'L’essentiel', best], [true, 'Tout', every]].map(([all, name, l]) => h('button', { type: 'button', 'aria-pressed': String(filters.all === all), onclick: () => { filters.all = all; filters.shown = 30; draw(); motion.filtered(list); sort.children[all ? 1 : 0].focus(); } }, name, h('small', {}, String(l.length)))));
+      if (!found.length && every.length) return list.replaceChildren(empty('Rien d’important ici', 'Le tri a mis ces articles de côté.', h('button', { class: 'btn', type: 'button', onclick: () => { filters.all = true; draw(); } }, `Les voir quand même (${every.length})`)));
       if (!found.length) return list.replaceChildren(empty('Rien avec ces filtres', 'Essaie un autre pays, un autre thème ou un mot plus court.', h('button', { class: 'btn', type: 'button', onclick: () => { filters = noFilter(); render(); } }, 'Effacer les filtres')));
       list.replaceChildren(...found.slice(0, filters.shown).map((a) => story(a)),
         ...(found.length > filters.shown ? [h('button', { class: 'btn', type: 'button', style: 'margin-top:20px', onclick: () => { filters.shown += 30; draw(); } }, 'Afficher 30 articles de plus')] : []));
@@ -237,8 +241,8 @@ const views = {
     const q = h('input', { id: 'q', type: 'search', placeholder: 'Ex. eurobond', oninput: (e) => { filters.q = e.target.value; filters.shown = 30; draw(); } });
     q.value = filters.q;
     draw();
-    return h('div', { class: 'wrap section' }, h('h1', {}, 'Le fil'), h('p', { class: 'lede' }, 'Choisis une période : les dix derniers jours, ou un mois entier jusqu’à quatre mois en arrière.'),
-      h('div', { class: 'tools' }, chips, h('div', { class: 'filters' }, h('label', { class: 'field' }, 'Période', when), h('label', { class: 'field' }, 'Pays', country), h('label', { class: 'field' }, 'Thème', theme), h('label', { class: 'field' }, 'Média', media), h('label', { class: 'field wide' }, 'Mot cherché', q))), list);
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Le fil'), h('p', { class: 'lede' }, 'L’essentiel écarte les cérémonies, avis, faits divers et répétitions. « Tout » montre chaque article.'),
+      h('div', { class: 'tools' }, sort, chips, h('div', { class: 'filters' }, h('label', { class: 'field' }, 'Période', when), h('label', { class: 'field' }, 'Pays', country), h('label', { class: 'field' }, 'Thème', theme), h('label', { class: 'field' }, 'Média', media), h('label', { class: 'field wide' }, 'Mot cherché', q))), list);
   },
 
   medias() {
@@ -246,7 +250,7 @@ const views = {
       const last = data.articles.find((a) => a.source === s.name);
       return h('li', { class: 'media' }, h('div', {}, h('h2', {}, s.name), h('p', {}, s.about)),
         h('div', {}, last ? [h('p', { class: 'meta' }, `${s.ok ? '' : 'Ne répond pas en ce moment. '}Dernier article, ${ago(last.time)}`), link(last)] : h('p', { class: 'meta' }, s.ok ? 'Rien de récent sur la finance.' : 'Ne répond pas en ce moment.')),
-        h('div', { class: 'acts' }, last && h('a', { href: '#fil', onclick: () => { filters = { ...noFilter(), media: s.name }; } }, `Voir ses articles (${data.articles.filter((a) => a.source === s.name).length})`), ext(s.site, 'Ouvrir le site')));
+        h('div', { class: 'acts' }, last && h('a', { href: '#fil', onclick: () => { filters = { ...noFilter(), media: s.name, all: true }; } }, `Voir ses articles (${data.articles.filter((a) => a.source === s.name).length})`), ext(s.site, 'Ouvrir le site')));
     };
     return h('div', { class: 'wrap section' }, h('h1', {}, 'Les médias'), h('p', { class: 'lede' }, `${data.sources.length} médias lus toutes les heures. L’app reprend le titre, un court extrait et le lien. Certains articles sont réservés aux abonnés du média.`), h('ul', {}, data.sources.map(row)));
   },
@@ -290,7 +294,7 @@ const views = {
   },
 
   plus() {
-    const rows = [['coups', 'Les plus gros montants', 'Le classement mondial des dix derniers jours'], ['fcfa', 'Convertir en FCFA', 'Et les devises du jour'], ['gardes', 'Gardés', kept.length ? `${kept.length} article${kept.length > 1 ? 's' : ''} sur cet appareil` : 'Tes articles mis de côté'], ['alertes', 'Alertes et rappels', 'Une notification à chaque nouvelle'], ['medias', 'Médias lus', `${data.sources.length} sources et leur état`], ['compte', 'Mon compte', 'Mot de passe et déconnexion']];
+    const rows = [['coups', 'Les plus gros montants', 'Le classement mondial des dix derniers jours'], ['fcfa', 'Convertir en FCFA', 'Et les devises du jour'], ['gardes', 'Gardés', kept.length ? `${kept.length} article${kept.length > 1 ? 's' : ''} sur cet appareil` : 'Tes articles mis de côté'], ['alertes', 'Alertes et rappels', 'Une notification à chaque nouvelle importante'], ['medias', 'Médias lus', `${data.sources.length} sources et leur état`], ['compte', 'Mon compte', 'Mot de passe et déconnexion']];
     return h('div', { class: 'wrap section' }, h('h1', {}, 'Plus'), h('ul', { class: 'menu' }, rows.map(([id, t, d]) => h('li', {}, h('a', { href: `#${id}` }, h('b', {}, t), h('span', {}, d))))));
   },
 
@@ -316,7 +320,7 @@ const views = {
       box.replaceChildren(...alertsForm(state, on, paint));
     };
     paint();
-    return h('div', { class: 'wrap section' }, h('h1', {}, 'Alertes et rappels'), h('p', { class: 'lede' }, 'Une notification à chaque nouvelle, de jour comme de nuit. L’app cherche les nouvelles toutes les heures. Tu peux tout éteindre ici quand tu veux.'), box);
+    return h('div', { class: 'wrap section' }, h('h1', {}, 'Alertes et rappels'), h('p', { class: 'lede' }, 'Une notification à chaque nouvelle importante, de jour comme de nuit. L’app cherche les nouvelles toutes les heures. Tu peux tout éteindre ici quand tu veux.'), box);
   },
 };
 

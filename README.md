@@ -8,7 +8,8 @@ L'actualité financière de Côte d'Ivoire, d'Afrique de l'Ouest et du monde. Po
 - **Montages** : titrisations, prêts syndiqués, sukuk, financements de projet, garanties, obligations… avec montant en FCFA, taux et durée quand l'article les donne, et le mode d'emploi de chaque type. Dix-huit mois.
 - **Notations** : Bloomfield, Moody's, Fitch, S&P, GCR, Agusto. Dix-huit mois.
 - **Le fil** : les dix derniers jours, ou un mois entier (le mois en cours et les quatre précédents).
-- **Alertes** : une notification à chaque nouvelle, sans réglage. Au-delà de six d'un coup, les plus anciennes sont regroupées.
+- **Tri** (`public/tri.js`) : chaque nouvelle reçoit des points ; l'essentiel commence à 3. Il décide de la une, du fil et des notifications. Le reste se lit dans « Tout ».
+- **Alertes** : une notification à chaque nouvelle importante, sans réglage. Au-delà de six d'un coup, les plus anciennes sont regroupées.
 - **Plus** : plus gros montants, convertisseur FCFA, articles gardés, alertes, médias lus, compte.
 
 ## Mise en ligne sur Netlify

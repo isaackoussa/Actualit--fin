@@ -7,7 +7,7 @@ import { cleanSubscription, plan, notifyAll, handlePush, memoryDb, vapid, ONE_BY
 const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
 const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') } };
 const at = (h, m = 0, d = 24) => Date.UTC(2026, 11, d, h, m);
-const art = (n, x = {}) => ({ url: `https://x.test/${n}`, title: `Article ${n}`, excerpt: '', source: 'X', themes: ['banque'], time: at(9), seen: at(9), deal: false, amount: null, ...x });
+const art = (n, x = {}) => ({ url: `https://x.test/${n}`, title: `Article ${n}`, excerpt: '', source: 'X', themes: ['banque'], zone: 'ci', impact: { id: 'bailleur' }, time: at(9), seen: at(9), deal: false, amount: null, ...x });
 const snap = (articles) => ({ articles, briefing: articles.map((a) => a.url) });
 
 test('abonnement : seulement les vrais services de notification', () => {
@@ -24,6 +24,10 @@ test('une notification par nouvelle, à toute heure, une seule fois', () => {
     assert.deepEqual(jobs.map((j) => j.state?.since), [undefined, at(9)]);
   }
   assert.equal(plan({ state: { since: at(9) }, snapshot, now: at(10) }).length, 0);
+});
+test('une nouvelle sans intérêt ne sonne pas', () => {
+  const dull = art(1, { title: 'Noël : le « chocolat sans cacao » s’invite sous le sapin', zone: 'afrique', impact: null });
+  assert.deepEqual(plan({ state: { since: at(8) }, snapshot: snap([dull, art(2)]), now: at(10) }).map((j) => j.message.body), ['Article 2']);
 });
 test('beaucoup de nouvelles d’un coup : les plus anciennes sont regroupées', () => {
   const jobs = plan({ state: { since: at(8) }, snapshot: snap(Array.from({ length: 20 }, (_, i) => art(i, { time: at(9, i) }))), now: at(10) });
