@@ -22,6 +22,10 @@ const PEOPLE = w("nommée?s?|succède|à la présidence|aux commandes|premier ce
 const LOCAL = w("budget régional|conseil régional|région (?:centrale|des \\p{L}+|maritime)|communa(?:l|les|ux)|mairie|commune");
 const SECURITY = /(?:boad|bceao|brvm|banque centrale|banque ouest-africaine).*(?:cyberattaque|rançongiciel|attaque informatique)|(?:cyberattaque|rançongiciel|attaque informatique).*(?:boad|bceao|brvm|banque ouest-africaine)/iu;
 
+// Un emprunt déjà en place qui paie ses intérêts ou se rembourse : ce n'est pas une nouvelle opération.
+const PAYBACK = w("paiement (?:de (?:plus|près) de|d['’]intérêts|des intérêts|du coupon|de l['’]échéance)|rembourse(?:nt|ments?)?|tombée d['’]échéance|paie(?:nt)?|versement des intérêts");
+export const payback = (title) => PAYBACK.test(title);
+
 export function weight(a) {
   const t = a.title, xof = a.amount?.xof ?? 0;
   let n = { ci: 2, uemoa: 2, ao: 1 }[a.zone] ?? 0;
@@ -35,7 +39,7 @@ export function weight(a) {
   if (NOISE.some((r) => r.test(t))) n -= a.fin || a.rating ? 2 : 5;
   if (PEOPLE.test(t)) n -= a.zone === 'ci' || a.zone === 'uemoa' ? 1 : 4;
   if (/^(?:BCEAO|BRVM)$/.test(a.source)) n += 1;
-  if (LOCAL.test(t)) n -= 4;
+  if (LOCAL.test(t) || payback(t)) n -= 4;
   if (SECURITY.test(t)) n += 5;
   return n;
 }

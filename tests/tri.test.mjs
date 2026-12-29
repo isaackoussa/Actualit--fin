@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { essential } from '../public/tri.js';
-import { build } from '../lib/snapshot.mjs';
+import { build, headline } from '../lib/snapshot.mjs';
 
 const now = Date.UTC(2026, 11, 28, 12), rates = { USD: 1.17, GBP: 0.87 };
 const src = (zone, name = 'X') => ({ name, zone });
@@ -32,4 +32,13 @@ test('le tri écarte le reste', () => {
 test('un événement, un article ; deux résultats de sociétés restent deux nouvelles', () => {
   assert.equal(kept(make('Sénégal : La BAD décaisse 300 millions d’euros pour les secteurs de l’énergie et l’agriculture', 'uemoa', 5), make('Sénégal: Énergie et agriculture - La BAD accorde un prêt de 196,7 milliards de francs CFA au pays', 'uemoa', 2)).length, 1);
   assert.equal(kept(make('La société Sicable annonce une baisse de 1,187 milliard FCFA de son résultat net au 3ème trimestre 2026', 'ci'), make('Baisse de 94% du résultat net de la société NEI-CEDA au troisième trimestre 2026', 'ci')).length, 2);
+});
+test('titre : la rubrique criée en tête disparaît, un sigle ou un pays reste', () => {
+  assert.equal(headline('ECONOMIE- SENEGAL 2026 : La croissance a plafonné'), 'La croissance a plafonné');
+  for (const t of ['UMOA : à cinq ans, 149 points de base', 'RDC : 15 millions USD du FPI', 'Économie numérique : le Togo accélère', 'iX rachète Y']) assert.equal(headline(t), t);
+});
+test('payer les intérêts d’un emprunt n’est pas un nouvel emprunt', () => {
+  assert.equal(make('Emprunt obligataire « Etat du Sénégal 6,40 % 2025-2028 » : Paiement de plus de 2 milliards de FCFA le 11 janvier prochain', 'uemoa').fin, undefined);
+  assert.equal(kept(make('Emprunt obligataire «Tpbf 6,50 % 2020 - 2028 B » du Burkina Faso : Le paiement des intérêts semestriels prévu le 9 janvier prochain', 'uemoa')).length, 0);
+  assert.equal(make('Maroc : OCP boucle une nouvelle émission obligataire hybride de 5 milliards de dirhams', 'afrique').fin.kind, 'obligataire');
 });
